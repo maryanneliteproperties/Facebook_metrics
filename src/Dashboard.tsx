@@ -467,7 +467,9 @@ function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }
   const withLeads = judged.filter((s) => s.leads > 0).sort((a, b) => cpl(a)! - cpl(b)!);
   const best = withLeads.slice(0, 5);
   const noLeads = judged.filter((s) => s.leads === 0).sort((a, b) => b.spend - a.spend);
-  const worst = [...noLeads, ...[...withLeads].reverse()].filter((s) => !best.includes(s)).slice(0, 5);
+  // Worst = no leads first, then only ads whose CPL is above the target (an ad under target is never "worst").
+  const overTarget = withLeads.filter((s) => cpl(s)! > settings.targetCpl).reverse();
+  const worst = [...noLeads, ...overTarget].filter((s) => !best.includes(s)).slice(0, 5);
   const quality = judged.filter((s) => s.site_visits > 0).sort((a, b) => costPerVisit(a)! - costPerVisit(b)!).slice(0, 5);
   const notJudged = stats.length - judged.length;
 
@@ -478,7 +480,7 @@ function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }
       </p>
       <div className="grid2">
         <RankCard title="🏆 Best ads — lowest CPL" tone="good" ads={best} empty="Indha range la judge panna ads illa." settings={settings} />
-        <RankCard title="⚠️ Worst ads — highest CPL / no leads" tone="bad" ads={worst} empty="Worst ads illa 👍" settings={settings} />
+        <RankCard title="⚠️ Worst ads — highest CPL / no leads" tone="bad" ads={worst} empty={`Ellaa ads-um target CPL (${money(settings.targetCpl)}) ku keezha iruku 👍`} settings={settings} />
       </div>
       <RankCard
         title="🏠 Best for site visits — lowest cost per visit"
@@ -493,7 +495,7 @@ function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }
         <ol className="how">
           <li><b>Mudhal filter:</b> {money(settings.minSpend)} ku mela spend aana ads mattum compare pannum. Kammiyaa spend aana ads ku innum data podhaadhu (⚙ Targets la maathalaam).</li>
           <li><b>Best</b> = leads vandha ads la <b>CPL kammi</b> irukura top 5.</li>
-          <li><b>Worst</b> = mudhalla <b>spend aagi 0 leads</b> vandha ads, adhukku apram <b>CPL adhigam</b> irukura ads.</li>
+          <li><b>Worst</b> = mudhalla <b>spend aagi 0 leads</b> vandha ads, adhukku apram <b>target CPL-a thaandina</b> ads (adhigam irukuradhu mudhalla). Target-ku keezha irukura ad worst list la varaadhu.</li>
           <li><b>Colour:</b> CPL target ({money(settings.targetCpl)}) ku keezha <span className="good-text">🟢 green</span>, target-a thaandina <span className="warn-text">🟠 orange</span>, target-a vida 1.5x ({money(settings.targetCpl * 1.5)}) mela <span className="bad-text">🔴 red</span>.</li>
           <li><b>Best for site visits</b> = site visit vandha ads la <b>oru visit ku selavu</b> (Spend ÷ Visits) kammi irukura top 5.</li>
         </ol>
