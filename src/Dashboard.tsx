@@ -25,6 +25,13 @@ export default function Dashboard({ email }: { email: string }) {
   const [preset, setPreset] = useState("7");
   const [campaign, setCampaign] = useState("all");
   const [activeOnly, setActiveOnly] = useState(false);
+  const [hideHiring, setHideHiring] = useState<boolean>(() => {
+    try { return localStorage.getItem("fb-metrics-hide-hiring") !== "0"; } catch { return true; }
+  });
+  function toggleHiring(v: boolean) {
+    setHideHiring(v);
+    try { localStorage.setItem("fb-metrics-hide-hiring", v ? "1" : "0"); } catch { /* ignore */ }
+  }
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [showSettings, setShowSettings] = useState(false);
   const [data, setData] = useState<{ daily: DailyRow[]; ads: AdInfo[]; crm: CrmRow[] } | null>(null);
@@ -76,14 +83,14 @@ export default function Dashboard({ email }: { email: string }) {
     saveSettings(s);
   }
 
-  const campaigns = useMemo(
-    () => [...new Set((data?.daily ?? []).map((r) => r.campaign_name ?? "—"))].sort(),
-    [data],
-  );
   const allStats = useMemo(() => (data ? buildAdStats(data.daily, data.ads, data.crm) : []), [data]);
+  const campaigns = useMemo(
+    () => [...new Set(allStats.filter((s) => !hideHiring || !s.hiring).map((s) => s.campaign))].sort(),
+    [allStats, hideHiring],
+  );
   const stats = useMemo(
-    () => allStats.filter((s) => (campaign === "all" || s.campaign === campaign) && (!activeOnly || s.active)),
-    [allStats, campaign, activeOnly],
+    () => allStats.filter((s) => (campaign === "all" || s.campaign === campaign) && (!activeOnly || s.active) && (!hideHiring || !s.hiring)),
+    [allStats, campaign, activeOnly, hideHiring],
   );
   const visibleIds = useMemo(() => new Set(stats.map((s) => s.ad_id)), [stats]);
 
@@ -150,6 +157,9 @@ export default function Dashboard({ email }: { email: string }) {
         </select>
         <label className="check">
           <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active ads only
+        </label>
+        <label className="check" title="Hiring / recruitment ads CRM ku varaadhu; land leads numbers la serkka vendaam na hide pannunga">
+          <input type="checkbox" checked={hideHiring} onChange={(e) => toggleHiring(e.target.checked)} /> Hide hiring ads
         </label>
         <span className="muted small">{dayLabel(range.since)} – {dayLabel(range.until)}</span>
       </div>

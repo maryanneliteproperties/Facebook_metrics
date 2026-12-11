@@ -61,7 +61,11 @@ export type AdStats = Totals & {
   thumbnail: string | null;
   frequency_7d: number | null;
   days: number;
+  hiring: boolean;
 };
+
+// Hiring / recruitment ads are not sent to the CRM on purpose, and their CPL is not a land-lead CPL.
+export const isHiring = (...names: (string | null | undefined)[]) => names.some((n) => /hiring|recruit|vacancy|job/i.test(n ?? ""));
 
 export type Settings = { targetCpl: number; minSpend: number };
 
@@ -179,6 +183,7 @@ export function buildAdStats(daily: DailyRow[], ads: AdInfo[], crm: CrmRow[]): A
         thumbnail: a?.thumbnail_url ?? null,
         frequency_7d: a?.frequency_7d ?? null,
         days: 0,
+        hiring: isHiring(a?.campaign_name ?? r.campaign_name, a?.adset_name ?? r.adset_name, a?.name ?? r.ad_name),
       };
       map.set(r.ad_id, s);
       daysSeen.set(r.ad_id, new Set());
@@ -219,7 +224,7 @@ export function buildAlerts(stats: AdStats[], s: Settings): Alert[] {
     const hook = hookRate(ad);
     if (hook != null && isVideoAd(ad) && ad.impressions >= 2000 && hook < 20)
       out.push({ level: "medium", ad, title: "Video hook weak", detail: `Hook rate ${pct(hook)} (25% mela irukanum). Video starting maathunga.` });
-    if (ad.leads >= 10 && ad.crm_leads < ad.leads * 0.7)
+    if (!ad.hiring && ad.leads >= 10 && ad.crm_leads < ad.leads * 0.7)
       out.push({ level: "medium", ad, title: "CRM la leads missing", detail: `Facebook ${ad.leads} leads solludhu, CRM la ${ad.crm_leads} mattum. Form mapping check pannunga.` });
   }
   return out.sort((a, b) => (a.level === b.level ? b.ad.spend - a.ad.spend : a.level === "high" ? -1 : 1));
