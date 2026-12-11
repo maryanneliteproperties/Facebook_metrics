@@ -297,6 +297,10 @@ const cols: Col[] = [
 function AdsTable({ stats }: { stats: AdStats[] }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "spend", dir: -1 });
   const [q, setQ] = useState("");
+  const [pageSize, setPageSize] = useState<number>(() => {
+    try { return Number(localStorage.getItem("fb-metrics-page-size")) || 25; } catch { return 25; }
+  });
+  const [page, setPage] = useState(1);
   const rows = useMemo(() => {
     const col = cols.find((c) => c.key === sort.key)!;
     const filtered = stats.filter((s) => !q || (s.name + " " + s.campaign + " " + s.adset).toLowerCase().includes(q.toLowerCase()));
@@ -309,12 +313,24 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
     });
   }, [stats, sort, q]);
 
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const current = Math.min(page, pages);
+  const pageRows = rows.slice((current - 1) * pageSize, current * pageSize);
+  // Back to page 1 whenever the list itself changes (search, sort, filters, date range).
+  useEffect(() => setPage(1), [stats, sort, q, pageSize]);
+  function changeSize(n: number) {
+    setPageSize(n);
+    try { localStorage.setItem("fb-metrics-page-size", String(n)); } catch { /* ignore */ }
+  }
+  const pager = <Pager total={rows.length} page={current} pages={pages} pageSize={pageSize} onPage={setPage} onSize={changeSize} />;
+
   return (
     <section className="card">
       <div className="row-between">
         <h3>Every ad</h3>
         <input className="search" placeholder="Search ad / campaign…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      {pager}
       <div className="table-wrap">
         <table>
           <thead>
@@ -328,7 +344,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((s) => (
+            {pageRows.map((s) => (
               <tr key={s.ad_id}>
                 <td className="name">
                   <AdName ad={s} />
@@ -340,8 +356,42 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
           </tbody>
         </table>
       </div>
+      {pager}
       <p className="muted small">Leads = Facebook count. CRM = telecaller Leads page la vandha leads. Visits = site visit date pottirukura leads. Freq 7d = last 7 days frequency.</p>
     </section>
+  );
+}
+
+function Pager({ total, page, pages, pageSize, onPage, onSize }: { total: number; page: number; pages: number; pageSize: number; onPage: (p: number) => void; onSize: (n: number) => void }) {
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(page * pageSize, total);
+  // Page numbers around the current page, with first/last and gaps.
+  const nums: (number | "…")[] = [];
+  for (let p = 1; p <= pages; p++) {
+    if (p === 1 || p === pages || Math.abs(p - page) <= 1) nums.push(p);
+    else if (nums[nums.length - 1] !== "…") nums.push("…");
+  }
+  return (
+    <div className="pager">
+      <label className="pager-size">
+        Items per page
+        <select value={pageSize} onChange={(e) => onSize(Number(e.target.value))}>
+          {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <span className="muted small">{from}–{to} of {total} ads</span>
+      <div className="pager-btns">
+        <button className="btn" disabled={page <= 1} onClick={() => onPage(1)} aria-label="First page">«</button>
+        <button className="btn" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
+        {nums.map((n, i) =>
+          n === "…" ? <span key={"g" + i} className="muted">…</span> : (
+            <button key={n} className={"btn" + (n === page ? " primary" : "")} onClick={() => onPage(n)}>{n}</button>
+          ),
+        )}
+        <button className="btn" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
+        <button className="btn" disabled={page >= pages} onClick={() => onPage(pages)} aria-label="Last page">»</button>
+      </div>
+    </div>
   );
 }
 
