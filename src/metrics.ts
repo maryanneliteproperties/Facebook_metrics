@@ -24,6 +24,8 @@ export type AdInfo = {
   name: string | null;
   status: string | null;
   effective_status: string | null;
+  adset_status: string | null;
+  campaign_status: string | null;
   campaign_name: string | null;
   adset_name: string | null;
   thumbnail_url: string | null;
@@ -57,6 +59,8 @@ export type AdStats = Totals & {
   campaign: string;
   adset: string;
   status: string;
+  ownStatus: string | null;
+  parentPaused: boolean;
   active: boolean;
   thumbnail: string | null;
   frequency_7d: number | null;
@@ -151,7 +155,7 @@ export async function loadData(since: string, until: string) {
     pageAll<AdInfo>((a, b) =>
       supabase
         .from("fb_ads")
-        .select("ad_id,name,status,effective_status,campaign_name,adset_name,thumbnail_url,created_time,reach_7d,frequency_7d,reach_30d,frequency_30d")
+        .select("ad_id,name,status,effective_status,adset_status,campaign_status,campaign_name,adset_name,thumbnail_url,created_time,reach_7d,frequency_7d,reach_30d,frequency_30d")
         .range(a, b),
     ),
     supabase.rpc("fb_metrics_crm_stats", { p_since: since, p_until: until }).then(({ data, error }) => {
@@ -179,6 +183,8 @@ export function buildAdStats(daily: DailyRow[], ads: AdInfo[], crm: CrmRow[]): A
         campaign: a?.campaign_name ?? r.campaign_name ?? "—",
         adset: a?.adset_name ?? r.adset_name ?? "—",
         status,
+        ownStatus: a?.status ?? null,
+        parentPaused: a?.campaign_status === "PAUSED" || a?.adset_status === "PAUSED" || status === "CAMPAIGN_PAUSED" || status === "ADSET_PAUSED",
         active: status === "ACTIVE",
         thumbnail: a?.thumbnail_url ?? null,
         frequency_7d: a?.frequency_7d ?? null,
@@ -228,4 +234,31 @@ export function buildAlerts(stats: AdStats[], s: Settings): Alert[] {
       out.push({ level: "medium", ad, title: "CRM la leads missing", detail: `Facebook ${ad.leads} leads solludhu, CRM la ${ad.crm_leads} mattum. Form mapping check pannunga.` });
   }
   return out.sort((a, b) => (a.level === b.level ? b.ad.spend - a.ad.spend : a.level === "high" ? -1 : 1));
+}
+
+// ---------- pause / resume ----------
+export type AdAction = "pause" | "resume";
+export type ActionLog = { id: number; ad_name: string | null; action: AdAction; include_parents: boolean; by_email: string; ok: boolean; error: string | null; status_after: string | null; created_at: string };
+
+// Which button an ad gets: Pause when it is running, Resume when it (or its campaign / ad set) is paused.
+export function availableAction(ad: AdStats): AdAction | null {
+  if (ad.status === "ACTIVE") return "pause";
+  if (ad.ownStatus === "PAUSED" || ad.parentPaused) return "resume";
+  return null;
+}
+
+export async function runAdAction(adId: string, action: AdAction, includeParents: boolean) {
+  const { data, error } = await supabase.functions.invoke("fb-ad-control", { body: { ad_id: adId, action, include_parents: includeParents } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ }
+    throw new Error(msg);
+  }
+  return data as { effective_status: string };
+}
+
+export async function loadActions(): Promise<ActionLog[]> {
+  const { data, error } = await supabase.from("fb_ad_actions").select("id,ad_name,action,include_parents,by_email,ok,error,status_after,created_at").order("created_at", { ascending: false }).limit(20);
+  if (error) throw error;
+  return (data ?? []) as ActionLog[];
 }

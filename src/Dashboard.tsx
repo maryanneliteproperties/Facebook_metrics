@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "./supabase";
 import { Logo } from "./App";
 import {
-  type AdStats, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
+  type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
   addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
   dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, money, pct, saveSettings,
 } from "./metrics";
@@ -22,6 +22,20 @@ const presets: { key: string; label: string; range: (today: string) => { since: 
   { key: "90", label: "90 Days", range: (t) => ({ since: addDays(t, -89), until: t }) },
 ];
 
+// Lets any ad row ask for a pause / resume; the Dashboard shows the confirm box.
+const ActionCtx = createContext<(ad: AdStats, action: AdAction) => void>(() => {});
+
+function ActionButton({ ad }: { ad: AdStats }) {
+  const ask = useContext(ActionCtx);
+  const action = availableAction(ad);
+  if (!action) return null;
+  return (
+    <button className={"btn act " + action} onClick={() => ask(ad, action)} title={action === "pause" ? "Indha ad-a Facebook la pause pannu" : "Indha ad-a Facebook la thirumba on pannu"}>
+      {action === "pause" ? "⏸ Pause" : "▶ Resume"}
+    </button>
+  );
+}
+
 type Status = { last_run_at: string | null; last_ok_at: string | null; last_error: string | null };
 
 export default function Dashboard({ email }: { email: string }) {
@@ -37,6 +51,11 @@ export default function Dashboard({ email }: { email: string }) {
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
+  const [actions, setActions] = useState<ActionLog[]>([]);
+  const [pending, setPending] = useState<{ ad: AdStats; action: AdAction } | null>(null);
+  const [withParents, setWithParents] = useState(true);
+  const [acting, setActing] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   const range = useMemo(() => {
     if (preset === "custom") return custom;
@@ -57,6 +76,7 @@ export default function Dashboard({ email }: { email: string }) {
       setData(await loadData(range.since, range.until));
       const { data: st } = await supabase.rpc("fb_metrics_status");
       setStatus((st as Status[] | null)?.[0] ?? null);
+      setActions(await loadActions().catch(() => []));
     } catch (e: any) {
       setError(e?.message ?? "Load failed");
     }
@@ -81,6 +101,32 @@ export default function Dashboard({ email }: { email: string }) {
     setSyncing(false);
     load();
   }
+
+  function askAction(ad: AdStats, action: AdAction) {
+    setWithParents(true);
+    setPending({ ad, action });
+  }
+  async function confirmAction() {
+    if (!pending) return;
+    const { ad, action } = pending;
+    const parents = action === "resume" && ad.parentPaused && withParents;
+    setActing(true);
+    try {
+      const r = await runAdAction(ad.ad_id, action, parents);
+      const now = r.effective_status.replace(/_/g, " ").toLowerCase();
+      setToast({ ok: true, text: `${ad.name}: ${action === "pause" ? "pause aagiduchu" : "resume aagiduchu"} (ippo ${now}).` });
+      setPending(null);
+      load();
+    } catch (e: any) {
+      setToast({ ok: false, text: `${ad.name}: mudiyala — ${e?.message ?? "error"}` });
+    }
+    setActing(false);
+  }
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   function updateSettings(s: Settings) {
     setSettings(s);
@@ -116,6 +162,7 @@ export default function Dashboard({ email }: { email: string }) {
   const alerts = useMemo(() => buildAlerts(stats, settings), [stats, settings]);
 
   return (
+    <ActionCtx.Provider value={askAction}>
     <div className="app">
       <header className="top">
         <div className="brand">
@@ -196,11 +243,90 @@ export default function Dashboard({ email }: { email: string }) {
               <ColumnGuide settings={settings} stats={stats} />
             </>
           )}
-          {tab === "best" && <BestWorst stats={stats} settings={settings} />}
+          {tab === "best" && <BestWorst stats={stats} settings={settings} actions={actions} />}
           {tab === "alerts" && <Alerts alerts={alerts} />}
         </main>
       )}
+
+      {pending && (
+        <ConfirmBox
+          ad={pending.ad}
+          action={pending.action}
+          withParents={withParents}
+          setWithParents={setWithParents}
+          busy={acting}
+          onCancel={() => setPending(null)}
+          onConfirm={confirmAction}
+        />
+      )}
+      {toast && <div className={"toast " + (toast.ok ? "ok" : "bad")} onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
+    </ActionCtx.Provider>
+  );
+}
+
+function ConfirmBox({ ad, action, withParents, setWithParents, busy, onCancel, onConfirm }: {
+  ad: AdStats; action: AdAction; withParents: boolean; setWithParents: (v: boolean) => void; busy: boolean; onCancel: () => void; onConfirm: () => void;
+}) {
+  const parentCase = action === "resume" && ad.parentPaused;
+  return (
+    <div className="modal-bg" onClick={busy ? undefined : onCancel}>
+      <div className="modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <h3>{action === "pause" ? "⏸ Indha ad-a pause pannanumaa?" : "▶ Indha ad-a resume pannanumaa?"}</h3>
+        <AdName ad={ad} />
+        <div className="modal-nums">
+          <span>Spend <b>{money(ad.spend)}</b></span>
+          <span>Leads <b>{count(ad.leads)}</b></span>
+          <span>CPL <b>{money(cpl(ad))}</b></span>
+        </div>
+        {action === "pause" ? (
+          <p>Facebook la indha ad udane nirkkum, spend aagaadhu. Venumna thirumba <b>Resume</b> pannalaam.</p>
+        ) : (
+          <p>Facebook la indha ad thirumba run aaga aarambikkum, ad set budget padi <b>spend aagum</b>.</p>
+        )}
+        {parentCase && (
+          <label className="check parent">
+            <input type="checkbox" checked={withParents} onChange={(e) => setWithParents(e.target.checked)} />
+            <span>
+              Campaign / ad set-um on pannu <span className="muted">({ad.campaign})</span>
+              <br />
+              <small className="muted">Campaign paused-aa irundha, ad mattum on panna run aagaadhu. Idha on panna andha campaign / ad set-la ulla matha active ads-um run aagum.</small>
+            </span>
+          </label>
+        )}
+        <div className="modal-btns">
+          <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className={"btn primary " + (action === "pause" ? "danger" : "")} onClick={onConfirm} disabled={busy}>
+            {busy ? "Facebook la panrom…" : action === "pause" ? "Yes, pause" : "Yes, resume"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RecentActions({ actions }: { actions: ActionLog[] }) {
+  if (!actions.length) return null;
+  return (
+    <section className="card">
+      <h3>Recent pause / resume</h3>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>Ad</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
+          <tbody>
+            {actions.map((a) => (
+              <tr key={a.id}>
+                <td>{new Date(a.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                <td className="name">{a.ad_name}</td>
+                <td>{a.action === "pause" ? "⏸ Pause" : a.include_parents ? "▶ Resume (+ campaign)" : "▶ Resume"}</td>
+                <td>{a.by_email}</td>
+                <td className={a.ok ? "good-text" : "bad-text"}>{a.ok ? (a.status_after ?? "ok").replace(/_/g, " ").toLowerCase() : a.error}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -363,6 +489,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
                   {c.label}{sort.key === c.key ? (sort.dir === -1 ? " ↓" : " ↑") : ""}
                 </th>
               ))}
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -372,9 +499,10 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
                   <AdName ad={s} />
                 </td>
                 {cols.map((c) => <td key={c.key}>{c.fmt(c.get(s))}</td>)}
+                <td><ActionButton ad={s} /></td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={cols.length + 1} className="muted">Ads illa.</td></tr>}
+            {!rows.length && <tr><td colSpan={cols.length + 2} className="muted">Ads illa.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -479,7 +607,7 @@ function AdName({ ad }: { ad: AdStats }) {
 }
 
 // ---------------- Best & worst ----------------
-function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }) {
+function BestWorst({ stats, settings, actions }: { stats: AdStats[]; settings: Settings; actions: ActionLog[] }) {
   const [limit, setLimit] = useState<number>(() => {
     try { return Number(localStorage.getItem("fb-metrics-rank-limit")) || 10; } catch { return 10; }
   });
@@ -527,6 +655,7 @@ function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }
         settings={settings}
         showVisits
       />
+      <RecentActions actions={actions} />
       <section className="card">
         <h3>Best / Worst eppadi decide pannudhu</h3>
         <ol className="how">
@@ -557,6 +686,7 @@ function RankCard({ title, ads, tone, empty, settings, showVisits }: { title: st
               <div><b>{showVisits ? s.site_visits : s.leads}</b><span>{showVisits ? "visits" : "leads"}</span></div>
               <div><b>{pct(ctr(s))}</b><span>CTR</span></div>
             </div>
+            <div className="rank-act"><ActionButton ad={s} /></div>
           </li>
         ))}
       </ol>

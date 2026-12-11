@@ -87,13 +87,13 @@ Deno.serve(async (request) => {
   try {
     // 1. Ad details (name, status, campaign, ad set, thumbnail).
     const ads = await all(`${account}/ads`, {
-      fields: "id,name,status,effective_status,created_time,campaign{id,name,objective},adset{id,name},creative{thumbnail_url}",
+      fields: "id,name,status,effective_status,created_time,campaign{id,name,objective,status},adset{id,name,status},creative{thumbnail_url}",
       limit: "200",
     });
     const adRows = ads.map((a) => ({
       ad_id: a.id, name: a.name, status: a.status, effective_status: a.effective_status,
       campaign_id: a.campaign?.id ?? null, campaign_name: a.campaign?.name ?? null, objective: a.campaign?.objective ?? null,
-      adset_id: a.adset?.id ?? null, adset_name: a.adset?.name ?? null, thumbnail_url: a.creative?.thumbnail_url ?? null,
+      adset_id: a.adset?.id ?? null, adset_name: a.adset?.name ?? null, adset_status: a.adset?.status ?? null, campaign_status: a.campaign?.status ?? null, thumbnail_url: a.creative?.thumbnail_url ?? null,
       created_time: a.created_time ?? null, updated_at: started.toISOString(),
     }));
     for (let i = 0; i < adRows.length; i += 200) {
