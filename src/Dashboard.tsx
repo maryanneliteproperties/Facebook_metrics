@@ -303,7 +303,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "spend", dir: -1 });
   const [q, setQ] = useState("");
   const [pageSize, setPageSize] = useState<number>(() => {
-    try { return Number(localStorage.getItem("fb-metrics-page-size")) || 25; } catch { return 25; }
+    try { return Number(localStorage.getItem("fb-metrics-page-size")) || 10; } catch { return 10; }
   });
   const [page, setPage] = useState(1);
   const rows = useMemo(() => {
