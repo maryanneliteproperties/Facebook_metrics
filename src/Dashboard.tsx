@@ -176,7 +176,7 @@ export default function Dashboard({ email }: { email: string }) {
           {tab === "ads" && (
             <>
               <AdsTable stats={stats} />
-              <ColumnGuide settings={settings} />
+              <ColumnGuide settings={settings} stats={stats} />
             </>
           )}
           {tab === "best" && <BestWorst stats={stats} settings={settings} />}
@@ -366,7 +366,11 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
   );
 }
 
-function ColumnGuide({ settings }: { settings: Settings }) {
+function ColumnGuide({ settings, stats }: { settings: Settings; stats: AdStats[] }) {
+  // Worked example: the land ad with the lowest CPL in the current view.
+  const best = stats
+    .filter((s) => !s.hiring && s.leads > 0 && s.spend >= settings.minSpend)
+    .sort((a, b) => cpl(a)! - cpl(b)!)[0];
   const rows: [string, string, string, string][] = [
     ["Spend", "Andha ad ku aana selavu", "Facebook kudukura amount", "—"],
     ["Impr.", "Ad evlo thadava screen la show aachu", "—", "—"],
@@ -388,7 +392,7 @@ function ColumnGuide({ settings }: { settings: Settings }) {
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Column</th><th>Artham</th><th>Eppadi calculate</th><th>Nalla level</th></tr>
+            <tr><th>Column</th><th>Meaning</th><th>How it's calculated</th><th>Good level</th></tr>
           </thead>
           <tbody>
             {rows.map(([c, a, f, g]) => (
@@ -397,6 +401,13 @@ function ColumnGuide({ settings }: { settings: Settings }) {
           </tbody>
         </table>
       </div>
+      {best && (
+        <p className="example">
+          <b>Example ({best.name}):</b> {money(best.spend)} ÷ {count(best.leads)} leads = <b>{money(cpl(best))} CPL</b>. CTR {pct(ctr(best))}, CPC {money(cpc(best), true)}.{" "}
+          Indha dates la idhu dhaan unga best ad (lowest CPL)
+          {best.active ? ", ippo active-aa run aagudhu." : `, aana ippo "${best.status.replace(/_/g, " ").toLowerCase()}" la iruku. Thirumba on pannalaam.`}
+        </p>
+      )}
       <p className="muted small">Freq 7d la "—" vandha, andha ad last 7 days la run aagala (paused) nu artham.</p>
     </section>
   );
