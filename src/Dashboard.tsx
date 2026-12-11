@@ -173,7 +173,12 @@ export default function Dashboard({ email }: { email: string }) {
       ) : (
         <main className={loading ? "dim" : ""}>
           {tab === "overview" && <Overview totals={totals} series={series} stats={stats} settings={settings} />}
-          {tab === "ads" && <AdsTable stats={stats} />}
+          {tab === "ads" && (
+            <>
+              <AdsTable stats={stats} />
+              <ColumnGuide settings={settings} />
+            </>
+          )}
           {tab === "best" && <BestWorst stats={stats} settings={settings} />}
           {tab === "alerts" && <Alerts alerts={alerts} />}
         </main>
@@ -357,7 +362,42 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
         </table>
       </div>
       {pager}
-      <p className="muted small">Leads = Facebook count. CRM = telecaller Leads page la vandha leads. Visits = site visit date pottirukura leads. Freq 7d = last 7 days frequency.</p>
+    </section>
+  );
+}
+
+function ColumnGuide({ settings }: { settings: Settings }) {
+  const rows: [string, string, string, string][] = [
+    ["Spend", "Andha ad ku aana selavu", "Facebook kudukura amount", "—"],
+    ["Impr.", "Ad evlo thadava screen la show aachu", "—", "—"],
+    ["Freq 7d", "Last 7 days la oru aal sraasari-aa evlo thadava paathaanga", "Impressions ÷ Reach", "3.5 ku keezha. Mela pona ad bore adikka aarambikkum"],
+    ["Clicks", "Link-a click pannavanga", "—", "—"],
+    ["CTR", "100 per paatha evlo per click pannaanga", "Clicks ÷ Impr × 100", "1% ku mela"],
+    ["CPC", "Oru click ku selavu", "Spend ÷ Clicks", "Kammi-aa irundha nalladhu"],
+    ["CPM", "1,000 impressions ku selavu", "Spend ÷ Impr × 1000", "₹80–150 normal"],
+    ["Hook", "Video ads la 3 second paathavanga %", "3-sec views ÷ Impr", "25% mela. Image ads ku \"—\""],
+    ["Engage.", "Likes, comments, shares, clicks ellaam serthu", "—", "—"],
+    ["Leads", "Facebook form fill pannavanga", "Facebook count", "—"],
+    ["CPL ⭐", "Oru lead ku selavu — mukkiyamaanadhu", "Spend ÷ Leads", `Unga target (${money(settings.targetCpl)}) ku keezha`],
+    ["CRM", "Andha ad la irundhu telecaller CRM ku vandha leads", "facebook_leads table", "Leads-oda kitta irukanum (hiring ads ku compare panna maattom)"],
+    ["Visits", "Site visit date pottirukura leads", "CRM la irundhu", "Telecallers site visit date update panna varum"],
+  ];
+  return (
+    <section className="card guide">
+      <h3>Column guide</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Column</th><th>Artham</th><th>Eppadi calculate</th><th>Nalla level</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(([c, a, f, g]) => (
+              <tr key={c}><td><b>{c}</b></td><td>{a}</td><td className="muted">{f}</td><td>{g}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Freq 7d la "—" vandha, andha ad last 7 days la run aagala (paused) nu artham.</p>
     </section>
   );
 }

@@ -131,3 +131,6 @@ tbody tr:hover { background: #fbfaf6; }
   .kpi-value { font-size: 19px; }
   .rank-nums { gap: 8px; }
 }
+
+.guide th, .guide td { text-align: left; white-space: normal; vertical-align: top; }
+.guide td:first-child { white-space: nowrap; }
