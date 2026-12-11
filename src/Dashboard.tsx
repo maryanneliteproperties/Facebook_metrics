@@ -9,20 +9,25 @@ import {
 } from "./metrics";
 
 type Tab = "overview" | "ads" | "best" | "alerts";
-const presets = [
-  { key: "today", label: "Today", days: 1, offset: 0 },
-  { key: "yesterday", label: "Yesterday", days: 1, offset: 1 },
-  { key: "7", label: "7 days", days: 7, offset: 0 },
-  { key: "14", label: "14 days", days: 14, offset: 0 },
-  { key: "30", label: "30 days", days: 30, offset: 0 },
-  { key: "90", label: "90 days", days: 90, offset: 0 },
+// Date presets in IST. Weeks start on Monday.
+const weekStart = (iso: string) => addDays(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
+const monthStart = (iso: string) => iso.slice(0, 8) + "01";
+const presets: { key: string; label: string; range: (today: string) => { since: string; until: string } }[] = [
+  { key: "today", label: "Today", range: (t) => ({ since: t, until: t }) },
+  { key: "yesterday", label: "Yesterday", range: (t) => ({ since: addDays(t, -1), until: addDays(t, -1) }) },
+  { key: "this_week", label: "This Week", range: (t) => ({ since: weekStart(t), until: t }) },
+  { key: "last_week", label: "Last Week", range: (t) => ({ since: addDays(weekStart(t), -7), until: addDays(weekStart(t), -1) }) },
+  { key: "this_month", label: "This Month", range: (t) => ({ since: monthStart(t), until: t }) },
+  { key: "last_month", label: "Last Month", range: (t) => ({ since: monthStart(addDays(monthStart(t), -1)), until: addDays(monthStart(t), -1) }) },
+  { key: "90", label: "90 Days", range: (t) => ({ since: addDays(t, -89), until: t }) },
 ];
 
 type Status = { last_run_at: string | null; last_ok_at: string | null; last_error: string | null };
 
 export default function Dashboard({ email }: { email: string }) {
   const [tab, setTab] = useState<Tab>("overview");
-  const [preset, setPreset] = useState("7");
+  const [preset, setPreset] = useState("this_week");
+  const [custom, setCustom] = useState<{ since: string; until: string }>(() => ({ since: addDays(istToday(), -6), until: istToday() }));
   const [campaign, setCampaign] = useState("all");
   const [activeOnly, setActiveOnly] = useState(false);
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -34,10 +39,16 @@ export default function Dashboard({ email }: { email: string }) {
   const [status, setStatus] = useState<Status | null>(null);
 
   const range = useMemo(() => {
-    const p = presets.find((x) => x.key === preset)!;
-    const until = addDays(istToday(), -p.offset);
-    return { since: addDays(until, -(p.days - 1)), until };
-  }, [preset]);
+    if (preset === "custom") return custom;
+    return presets.find((x) => x.key === preset)!.range(istToday());
+  }, [preset, custom]);
+  function pickDate(which: "since" | "until", value: string) {
+    if (!value) return;
+    const next = { ...range, [which]: value };
+    if (next.since > next.until) which === "since" ? (next.until = next.since) : (next.since = next.until);
+    setCustom(next);
+    setPreset("custom");
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,6 +154,12 @@ export default function Dashboard({ email }: { email: string }) {
           {presets.map((p) => (
             <button key={p.key} className={preset === p.key ? "on" : ""} onClick={() => setPreset(p.key)}>{p.label}</button>
           ))}
+        </div>
+        <div className={"dates" + (preset === "custom" ? " on" : "")} title="Select date">
+          <span>📅</span>
+          <input type="date" aria-label="From date" value={range.since} max={istToday()} onChange={(e) => pickDate("since", e.target.value)} />
+          <span className="muted">to</span>
+          <input type="date" aria-label="To date" value={range.until} max={istToday()} onChange={(e) => pickDate("until", e.target.value)} />
         </div>
         <select value={campaign} onChange={(e) => setCampaign(e.target.value)}>
           <option value="all">All campaigns</option>
