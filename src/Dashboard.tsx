@@ -1,0 +1,433 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { supabase } from "./supabase";
+import { Logo } from "./App";
+import {
+  type AdStats, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
+  addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
+  dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, money, pct, saveSettings,
+} from "./metrics";
+
+type Tab = "overview" | "ads" | "best" | "alerts";
+const presets = [
+  { key: "today", label: "Today", days: 1, offset: 0 },
+  { key: "yesterday", label: "Yesterday", days: 1, offset: 1 },
+  { key: "7", label: "7 days", days: 7, offset: 0 },
+  { key: "14", label: "14 days", days: 14, offset: 0 },
+  { key: "30", label: "30 days", days: 30, offset: 0 },
+  { key: "90", label: "90 days", days: 90, offset: 0 },
+];
+
+type Status = { last_run_at: string | null; last_ok_at: string | null; last_error: string | null };
+
+export default function Dashboard({ email }: { email: string }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [preset, setPreset] = useState("7");
+  const [campaign, setCampaign] = useState("all");
+  const [activeOnly, setActiveOnly] = useState(false);
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [showSettings, setShowSettings] = useState(false);
+  const [data, setData] = useState<{ daily: DailyRow[]; ads: AdInfo[]; crm: CrmRow[] } | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [status, setStatus] = useState<Status | null>(null);
+
+  const range = useMemo(() => {
+    const p = presets.find((x) => x.key === preset)!;
+    const until = addDays(istToday(), -p.offset);
+    return { since: addDays(until, -(p.days - 1)), until };
+  }, [preset]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await loadData(range.since, range.until));
+      const { data: st } = await supabase.rpc("fb_metrics_status");
+      setStatus((st as Status[] | null)?.[0] ?? null);
+    } catch (e: any) {
+      setError(e?.message ?? "Load failed");
+    }
+    setLoading(false);
+  }, [range]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function refresh() {
+    setSyncing(true);
+    setError("");
+    const { error } = await supabase.functions.invoke("fb-ads-sync", { body: { days: 3 } });
+    if (error) {
+      let msg = error.message;
+      try {
+        msg = (await (error as any).context?.json())?.error ?? msg;
+      } catch { /* keep message */ }
+      setError("Sync failed: " + msg);
+    }
+    setSyncing(false);
+    load();
+  }
+
+  function updateSettings(s: Settings) {
+    setSettings(s);
+    saveSettings(s);
+  }
+
+  const campaigns = useMemo(
+    () => [...new Set((data?.daily ?? []).map((r) => r.campaign_name ?? "—"))].sort(),
+    [data],
+  );
+  const allStats = useMemo(() => (data ? buildAdStats(data.daily, data.ads, data.crm) : []), [data]);
+  const stats = useMemo(
+    () => allStats.filter((s) => (campaign === "all" || s.campaign === campaign) && (!activeOnly || s.active)),
+    [allStats, campaign, activeOnly],
+  );
+  const visibleIds = useMemo(() => new Set(stats.map((s) => s.ad_id)), [stats]);
+
+  const totals = useMemo(() => {
+    const t = emptyTotals();
+    for (const s of stats) {
+      for (const k of Object.keys(t) as (keyof Totals)[]) t[k] += s[k];
+    }
+    return t;
+  }, [stats]);
+
+  const series = useMemo(() => {
+    const byDay = new Map<string, Totals>();
+    for (let d = range.since; d <= range.until; d = addDays(d, 1)) byDay.set(d, emptyTotals());
+    for (const r of data?.daily ?? []) if (visibleIds.has(r.ad_id) && byDay.has(r.date)) addRow(byDay.get(r.date)!, r);
+    return [...byDay.entries()].map(([date, t]) => ({ date: dayLabel(date), spend: Math.round(t.spend), leads: t.leads, cpl: cpl(t) }));
+  }, [data, visibleIds, range]);
+
+  const alerts = useMemo(() => buildAlerts(stats, settings), [stats, settings]);
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <Logo />
+          <div>
+            <div className="brand-name">Mary Ann Elite Properties</div>
+            <div className="brand-sub">Facebook Ads Metrics</div>
+          </div>
+        </div>
+        <div className="top-actions">
+          <span className="muted small">
+            {status?.last_ok_at ? "Last sync " + new Date(status.last_ok_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Not synced yet"}
+          </span>
+          <button className="btn" onClick={refresh} disabled={syncing}>{syncing ? "Syncing…" : "↻ Refresh from Facebook"}</button>
+          <button className="btn ghost" onClick={() => setShowSettings((v) => !v)}>⚙ Targets</button>
+          <button className="btn ghost" onClick={() => supabase.auth.signOut()} title={email}>Sign out</button>
+        </div>
+      </header>
+
+      {showSettings && (
+        <div className="card settings">
+          <label>
+            Target CPL (₹)
+            <input type="number" min={1} value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
+          </label>
+          <label>
+            Judge ads only after spend (₹)
+            <input type="number" min={0} value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
+          </label>
+          <p className="muted small">Indha settings indha browser la mattum save aagum. Best/Worst and Alerts idha vechu dhaan calculate aagum.</p>
+        </div>
+      )}
+
+      <div className="filters">
+        <div className="seg">
+          {presets.map((p) => (
+            <button key={p.key} className={preset === p.key ? "on" : ""} onClick={() => setPreset(p.key)}>{p.label}</button>
+          ))}
+        </div>
+        <select value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+          <option value="all">All campaigns</option>
+          {campaigns.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <label className="check">
+          <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active ads only
+        </label>
+        <span className="muted small">{dayLabel(range.since)} – {dayLabel(range.until)}</span>
+      </div>
+
+      {status?.last_error && <div className="error">Last sync error: {status.last_error}</div>}
+      {error && <div className="error">{error}</div>}
+
+      <nav className="tabs">
+        {([
+          ["overview", "Overview"],
+          ["ads", `Ads (${stats.length})`],
+          ["best", "Best & Worst"],
+          ["alerts", `Alerts${alerts.length ? ` (${alerts.length})` : ""}`],
+        ] as [Tab, string][]).map(([k, l]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </nav>
+
+      {loading && !data ? (
+        <div className="center muted">Loading…</div>
+      ) : (
+        <main className={loading ? "dim" : ""}>
+          {tab === "overview" && <Overview totals={totals} series={series} stats={stats} settings={settings} />}
+          {tab === "ads" && <AdsTable stats={stats} />}
+          {tab === "best" && <BestWorst stats={stats} settings={settings} />}
+          {tab === "alerts" && <Alerts alerts={alerts} />}
+        </main>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Overview ----------------
+function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" }) {
+  return (
+    <div className={"kpi " + (tone ?? "")}>
+      <div className="kpi-label">{label}</div>
+      <div className="kpi-value">{value}</div>
+      {sub && <div className="kpi-sub">{sub}</div>}
+    </div>
+  );
+}
+
+function Overview({ totals, series, stats, settings }: { totals: Totals; series: any[]; stats: AdStats[]; settings: Settings }) {
+  const c = cpl(totals);
+  // Hook rate only makes sense for video ads; image ads would dilute it.
+  const videoTotals = useMemo(() => {
+    const t = emptyTotals();
+    for (const s of stats) if (isVideoAd(s)) for (const k of Object.keys(t) as (keyof Totals)[]) t[k] += s[k];
+    return t;
+  }, [stats]);
+  const byCampaign = useMemo(() => {
+    const m = new Map<string, Totals & { name: string; ads: number }>();
+    for (const s of stats) {
+      const row = m.get(s.campaign) ?? { ...emptyTotals(), name: s.campaign, ads: 0 };
+      for (const k of Object.keys(emptyTotals()) as (keyof Totals)[]) row[k] += s[k];
+      row.ads++;
+      m.set(s.campaign, row);
+    }
+    return [...m.values()].sort((a, b) => b.spend - a.spend);
+  }, [stats]);
+
+  return (
+    <>
+      <section className="kpis">
+        <Kpi label="Amount spent" value={money(totals.spend)} />
+        <Kpi label="Leads (Facebook)" value={count(totals.leads)} />
+        <Kpi label="Cost per lead" value={money(c)} sub={`Target ${money(settings.targetCpl)}`} tone={c == null ? undefined : c <= settings.targetCpl ? "good" : "bad"} />
+        <Kpi label="Impressions" value={compact(totals.impressions)} sub={`CPM ${money(cpm(totals))}`} />
+        <Kpi label="Link clicks" value={count(totals.link_clicks)} sub={`CPC ${money(cpc(totals), true)}`} />
+        <Kpi label="Link CTR" value={pct(ctr(totals))} tone={ctr(totals) == null ? undefined : ctr(totals)! >= 1 ? "good" : "bad"} />
+        <Kpi label="Video hook rate" value={pct(hookRate(videoTotals))} sub={`Video ads only · Hold ${pct(holdRate(videoTotals))}`} />
+        <Kpi label="Engagement" value={compact(totals.post_engagement)} sub={`${count(totals.messaging_started)} chats started`} />
+        <Kpi label="Leads in CRM" value={count(totals.crm_leads)} sub={`${pct(contactRate(totals))} contacted`} />
+        <Kpi label="Site visits" value={count(totals.site_visits)} sub={`Cost / visit ${money(costPerVisit(totals))}`} />
+      </section>
+
+      <section className="card">
+        <h3>Daily spend & leads</h3>
+        <div style={{ height: 280 }}>
+          <ResponsiveContainer>
+            <ComposedChart data={series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#eee" vertical={false} />
+              <XAxis dataKey="date" tick={{ fontSize: 12 }} interval="preserveStartEnd" />
+              <YAxis yAxisId="s" tick={{ fontSize: 12 }} tickFormatter={(v) => "₹" + compact(v)} width={60} />
+              <YAxis yAxisId="l" orientation="right" tick={{ fontSize: 12 }} width={36} allowDecimals={false} />
+              <Tooltip formatter={(v: any, n: any) => (n === "Spend" ? money(v) : n === "CPL" ? money(v) : v)} />
+              <Bar yAxisId="s" dataKey="spend" name="Spend" fill="#F2C230" radius={[4, 4, 0, 0]} />
+              <Line yAxisId="l" dataKey="leads" name="Leads" stroke="#3A3A3A" strokeWidth={2} dot={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="legend"><span className="sw y" /> Spend <span className="sw d" /> Leads</div>
+      </section>
+
+      <section className="card">
+        <h3>Campaigns</h3>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Campaign</th><th>Ads</th><th>Spend</th><th>Leads</th><th>CPL</th><th>CTR</th><th>CRM leads</th><th>Site visits</th></tr>
+            </thead>
+            <tbody>
+              {byCampaign.map((r) => (
+                <tr key={r.name}>
+                  <td className="name">{r.name}</td>
+                  <td>{r.ads}</td>
+                  <td>{money(r.spend)}</td>
+                  <td>{count(r.leads)}</td>
+                  <td className={cplTone(cpl(r), settings)}>{money(cpl(r))}</td>
+                  <td>{pct(ctr(r))}</td>
+                  <td>{count(r.crm_leads)}</td>
+                  <td>{count(r.site_visits)}</td>
+                </tr>
+              ))}
+              {!byCampaign.length && <tr><td colSpan={8} className="muted">Indha dates la data illa.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+const cplTone = (v: number | null, s: Settings) => (v == null ? "" : v <= s.targetCpl ? "good-text" : v > s.targetCpl * 1.5 ? "bad-text" : "warn-text");
+
+// ---------------- Ads table ----------------
+type Col = { key: string; label: string; get: (s: AdStats) => number | null; fmt: (v: number | null) => string };
+const cols: Col[] = [
+  { key: "spend", label: "Spend", get: (s) => s.spend, fmt: (v) => money(v) },
+  { key: "impressions", label: "Impr.", get: (s) => s.impressions, fmt: count },
+  { key: "freq", label: "Freq 7d", get: (s) => s.frequency_7d, fmt: (v) => (v ? v.toFixed(2) : "—") },
+  { key: "link_clicks", label: "Clicks", get: (s) => s.link_clicks, fmt: count },
+  { key: "ctr", label: "CTR", get: ctr, fmt: pct },
+  { key: "cpc", label: "CPC", get: cpc, fmt: (v) => money(v, true) },
+  { key: "cpm", label: "CPM", get: cpm, fmt: (v) => money(v) },
+  { key: "hook", label: "Hook", get: (s) => (isVideoAd(s) ? hookRate(s) : null), fmt: pct },
+  { key: "eng", label: "Engage.", get: (s) => s.post_engagement, fmt: count },
+  { key: "leads", label: "Leads", get: (s) => s.leads, fmt: count },
+  { key: "cpl", label: "CPL", get: cpl, fmt: (v) => money(v) },
+  { key: "crm", label: "CRM", get: (s) => s.crm_leads, fmt: count },
+  { key: "visits", label: "Visits", get: (s) => s.site_visits, fmt: count },
+];
+
+function AdsTable({ stats }: { stats: AdStats[] }) {
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "spend", dir: -1 });
+  const [q, setQ] = useState("");
+  const rows = useMemo(() => {
+    const col = cols.find((c) => c.key === sort.key)!;
+    const filtered = stats.filter((s) => !q || (s.name + " " + s.campaign + " " + s.adset).toLowerCase().includes(q.toLowerCase()));
+    return filtered.sort((a, b) => {
+      const x = col.get(a), y = col.get(b);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (x - y) * sort.dir;
+    });
+  }, [stats, sort, q]);
+
+  return (
+    <section className="card">
+      <div className="row-between">
+        <h3>Every ad</h3>
+        <input className="search" placeholder="Search ad / campaign…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Ad</th>
+              {cols.map((c) => (
+                <th key={c.key} className="sortable" onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : -1 }))}>
+                  {c.label}{sort.key === c.key ? (sort.dir === -1 ? " ↓" : " ↑") : ""}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.ad_id}>
+                <td className="name">
+                  <AdName ad={s} />
+                </td>
+                {cols.map((c) => <td key={c.key}>{c.fmt(c.get(s))}</td>)}
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={cols.length + 1} className="muted">Ads illa.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Leads = Facebook count. CRM = telecaller Leads page la vandha leads. Visits = site visit date pottirukura leads. Freq 7d = last 7 days frequency.</p>
+    </section>
+  );
+}
+
+function AdName({ ad }: { ad: AdStats }) {
+  return (
+    <div className="adname">
+      {ad.thumbnail ? <img src={ad.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="thumb" />}
+      <div>
+        <div className="ad-title" title={ad.name}>{ad.name}</div>
+        <div className="ad-sub">
+          <span className={"pill " + (ad.active ? "on" : "off")}>{ad.active ? "Active" : ad.status.replace(/_/g, " ").toLowerCase()}</span>
+          {ad.campaign}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Best & worst ----------------
+function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }) {
+  const judged = stats.filter((s) => s.spend >= settings.minSpend);
+  const withLeads = judged.filter((s) => s.leads > 0).sort((a, b) => cpl(a)! - cpl(b)!);
+  const best = withLeads.slice(0, 5);
+  const noLeads = judged.filter((s) => s.leads === 0).sort((a, b) => b.spend - a.spend);
+  const worst = [...noLeads, ...[...withLeads].reverse()].filter((s) => !best.includes(s)).slice(0, 5);
+  const quality = judged.filter((s) => s.site_visits > 0).sort((a, b) => costPerVisit(a)! - costPerVisit(b)!).slice(0, 5);
+  const notJudged = stats.length - judged.length;
+
+  return (
+    <>
+      <p className="muted small">
+        {money(settings.minSpend)} ku mela spend aana {judged.length} ads mattum compare pannirukom{notJudged ? ` (${notJudged} ads ku innum data kammi)` : ""}. Target CPL {money(settings.targetCpl)}.
+      </p>
+      <div className="grid2">
+        <RankCard title="🏆 Best ads — lowest CPL" tone="good" ads={best} empty="Indha range la judge panna ads illa." settings={settings} />
+        <RankCard title="⚠️ Worst ads — highest CPL / no leads" tone="bad" ads={worst} empty="Worst ads illa 👍" settings={settings} />
+      </div>
+      <RankCard
+        title="🏠 Best for site visits — lowest cost per visit"
+        tone="good"
+        ads={quality}
+        empty="Innum site visits CRM la record aagala. Telecaller Leads page la site visit date podumbodhu inga varum."
+        settings={settings}
+        showVisits
+      />
+    </>
+  );
+}
+
+function RankCard({ title, ads, tone, empty, settings, showVisits }: { title: string; ads: AdStats[]; tone: "good" | "bad"; empty: string; settings: Settings; showVisits?: boolean }) {
+  return (
+    <section className={"card rank " + tone}>
+      <h3>{title}</h3>
+      {!ads.length && <p className="muted">{empty}</p>}
+      <ol>
+        {ads.map((s) => (
+          <li key={s.ad_id}>
+            <AdName ad={s} />
+            <div className="rank-nums">
+              <div><b className={showVisits ? "" : cplTone(cpl(s), settings)}>{showVisits ? money(costPerVisit(s)) : s.leads ? money(cpl(s)) : "0 leads"}</b><span>{showVisits ? "per visit" : "CPL"}</span></div>
+              <div><b>{money(s.spend)}</b><span>spend</span></div>
+              <div><b>{showVisits ? s.site_visits : s.leads}</b><span>{showVisits ? "visits" : "leads"}</span></div>
+              <div><b>{pct(ctr(s))}</b><span>CTR</span></div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// ---------------- Alerts ----------------
+function Alerts({ alerts }: { alerts: ReturnType<typeof buildAlerts> }) {
+  if (!alerts.length) return <section className="card"><p>Active ads la problem edhuvum illa 👍</p></section>;
+  return (
+    <section className="card">
+      <h3>Action venum</h3>
+      <ul className="alerts">
+        {alerts.map((a, i) => (
+          <li key={i} className={a.level}>
+            <div className="alert-head"><span className={"dot " + a.level} />{a.title}</div>
+            <div className="alert-ad">{a.ad.name} · <span className="muted">{a.ad.campaign}</span></div>
+            <div className="muted">{a.detail}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
