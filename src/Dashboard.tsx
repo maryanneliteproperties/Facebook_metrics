@@ -303,7 +303,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "spend", dir: -1 });
   const [q, setQ] = useState("");
   const [pageSize, setPageSize] = useState<number>(() => {
-    try { return Number(localStorage.getItem("fb-metrics-page-size")) || 10; } catch { return 10; }
+    try { return Number(localStorage.getItem("fb-metrics-page-size-v2")) || 10; } catch { return 10; }
   });
   const [page, setPage] = useState(1);
   const rows = useMemo(() => {
@@ -325,7 +325,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
   useEffect(() => setPage(1), [stats, sort, q, pageSize]);
   function changeSize(n: number) {
     setPageSize(n);
-    try { localStorage.setItem("fb-metrics-page-size", String(n)); } catch { /* ignore */ }
+    try { localStorage.setItem("fb-metrics-page-size-v2", String(n)); } catch { /* ignore */ }
   }
   const pager = <Pager total={rows.length} page={current} pages={pages} pageSize={pageSize} onPage={setPage} onSize={changeSize} />;
 
