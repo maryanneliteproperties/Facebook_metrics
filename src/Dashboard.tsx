@@ -477,6 +477,16 @@ function BestWorst({ stats, settings }: { stats: AdStats[]; settings: Settings }
         settings={settings}
         showVisits
       />
+      <section className="card">
+        <h3>Best / Worst eppadi decide pannudhu</h3>
+        <ol className="how">
+          <li><b>Mudhal filter:</b> {money(settings.minSpend)} ku mela spend aana ads mattum compare pannum. Kammiyaa spend aana ads ku innum data podhaadhu (⚙ Targets la maathalaam).</li>
+          <li><b>Best</b> = leads vandha ads la <b>CPL kammi</b> irukura top 5.</li>
+          <li><b>Worst</b> = mudhalla <b>spend aagi 0 leads</b> vandha ads, adhukku apram <b>CPL adhigam</b> irukura ads.</li>
+          <li><b>Colour:</b> CPL target ({money(settings.targetCpl)}) ku keezha <span className="good-text">🟢 green</span>, target-a thaandina <span className="warn-text">🟠 orange</span>, target-a vida 1.5x ({money(settings.targetCpl * 1.5)}) mela <span className="bad-text">🔴 red</span>.</li>
+          <li><b>Best for site visits</b> = site visit vandha ads la <b>oru visit ku selavu</b> (Spend ÷ Visits) kammi irukura top 5.</li>
+        </ol>
+      </section>
     </>
   );
 }
