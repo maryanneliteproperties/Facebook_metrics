@@ -109,17 +109,17 @@ Deno.serve(async (request) => {
     else if (a.cpl != null && a.spend >= minSpend && a.cpl > target * 1.5) alerts.push(`${short(a.name, 22)}: CPL ${inr(a.cpl)}`);
   }
   for (const a of ads ?? []) if (a.effective_status === "ACTIVE" && Number(a.frequency_7d) >= 3.5) alerts.push(`${short(a.name ?? "", 22)}: frequency ${Number(a.frequency_7d).toFixed(1)}`);
-  if (state.last_error) alerts.push("Facebook sync error — dashboard paarunga");
+  if (state.last_error) alerts.push("Facebook sync error — check the dashboard");
 
   const title = spend
-    ? `📊 Nethu (${label(date)}): ${inr(spend)} · ${leads} leads · CPL ${cpl ? inr(cpl) : "—"}`
-    : `📊 Nethu (${label(date)}): ads edhuvum run aagala`;
+    ? `📊 Yesterday (${label(date)}): ${inr(spend)} · ${leads} leads · CPL ${cpl ? inr(cpl) : "—"}`
+    : `📊 Yesterday (${label(date)}): no ads ran`;
   const lines: string[] = [];
   if (spend) {
-    lines.push(`CRM la ${crmCount} leads vandhuchu`);
+    lines.push(`${crmCount} leads reached the CRM`);
     if (best) lines.push(`🏆 Best: ${short(best.name)} — ${inr(best.cpl!)} CPL (${best.leads})`);
     if (worst) lines.push(`⚠️ Worst: ${short(worst.name)} — ${worst.leads ? `${inr(worst.cpl!)} CPL` : `${inr(worst.spend)}, 0 leads`}`);
-    lines.push(alerts.length ? `🔔 ${alerts.length} alert${alerts.length > 1 ? "s" : ""}: ${alerts.slice(0, 2).join("; ")}${alerts.length > 2 ? "…" : ""}` : "✅ Alerts edhuvum illa");
+    lines.push(alerts.length ? `🔔 ${alerts.length} alert${alerts.length > 1 ? "s" : ""}: ${alerts.slice(0, 2).join("; ")}${alerts.length > 2 ? "…" : ""}` : "✅ No alerts");
   }
   const body = lines.join("\n");
   const data = { date, spend, leads, cpl, crm_leads: crmCount, target_cpl: target, best, worst, alerts };
