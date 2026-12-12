@@ -18,6 +18,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 const env = (key: string) => Deno.env.get(key) ?? "";
 const version = () => env("META_GRAPH_VERSION") || "v23.0";
 const token = () => env("FB_ADS_ACCESS_TOKEN") || env("META_PAGE_ACCESS_TOKEN");
+// Page-only endpoints (lead forms) need the Page token even when a System User token is set.
+const pageToken = () => env("META_PAGE_ACCESS_TOKEN") || token();
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -32,11 +34,11 @@ class FbError extends Error {
   constructor(message: string, public step?: string) { super(message); }
 }
 
-async function graph(path: string, method: "GET" | "POST" | "DELETE", params: Record<string, unknown> = {}) {
+async function graph(path: string, method: "GET" | "POST" | "DELETE", params: Record<string, unknown> = {}, auth = token()) {
   const url = new URL(`https://graph.facebook.com/${version()}/${path}`);
   const flat: Record<string, string> = {};
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) flat[k] = typeof v === "string" ? v : JSON.stringify(v);
-  const init: RequestInit = { method, headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(60000) };
+  const init: RequestInit = { method, headers: { Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(60000) };
   if (method === "GET") for (const [k, v] of Object.entries(flat)) url.searchParams.set(k, v);
   else init.body = new URLSearchParams(flat);
   const response = await fetch(url, init).catch(() => { throw new FbError("Facebook not reachable"); });
@@ -128,11 +130,11 @@ Deno.serve(async (request) => {
     // The Page comes from fb_metrics_state, so this works with a Page token or a System User token.
     const pageId = String(state.page_id ?? "");
     if (!/^\d+$/.test(pageId)) throw new FbError("Facebook Page id missing in fb_metrics_state");
-    const page = action === "options" ? await graph(pageId, "GET", { fields: "id,name,picture{url}" }) : { id: pageId };
+    const page = action === "options" ? await graph(pageId, "GET", { fields: "id,name,picture{url}" }, pageToken()) : { id: pageId };
 
     if (action === "options") {
       const [forms, campaigns] = await Promise.all([
-        graph(`${pageId}/leadgen_forms`, "GET", { fields: "id,name,status,leads_count,created_time,locale", limit: 100 }),
+        graph(`${pageId}/leadgen_forms`, "GET", { fields: "id,name,status,leads_count,created_time,locale", limit: 100 }, pageToken()),
         graph(`${account}/campaigns`, "GET", { fields: "id,name,status,effective_status,objective,special_ad_categories,created_time,daily_budget,lifetime_budget", limit: 200 }),
       ]);
       return json(200, {
