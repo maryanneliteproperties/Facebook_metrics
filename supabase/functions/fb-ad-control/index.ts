@@ -47,6 +47,22 @@ Deno.serve(async (request) => {
     if (!viewer) return json(403, { error: "Forbidden" });
   }
 
+  // Live status of up to 25 ads (for the "Recently created" list): {"action": "status", "ad_ids": [...]}
+  if (input?.action === "status") {
+    const ids = (Array.isArray(input?.ad_ids) ? input.ad_ids : []).map(String).filter((x: string) => /^\d+$/.test(x)).slice(0, 25);
+    if (!ids.length) return json(200, { ads: {} });
+    try {
+      const ads: Record<string, unknown> = {};
+      await Promise.all(ids.map(async (id: string) => {
+        const a = await graph(id, "GET", { fields: "status,effective_status,adset{status},campaign{status}" }).catch(() => null);
+        if (a) ads[id] = { status: a.status, effective_status: a.effective_status, adset_status: a.adset?.status ?? null, campaign_status: a.campaign?.status ?? null };
+      }));
+      return json(200, { ads });
+    } catch (error) {
+      return json(500, { error: error instanceof Error ? error.message : "Unknown error" });
+    }
+  }
+
   const adId = String(input?.ad_id ?? "");
   const action = input?.action;
   const includeParents = action === "resume" && input?.include_parents === true;

@@ -562,32 +562,48 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
   );
 }
 
+type LiveStatus = { status: string; effective_status: string; adset_status: string | null; campaign_status: string | null };
+
+function liveView(st: LiveStatus): { label: string; tone: string; action: "pause" | "resume" | null } {
+  const eff = st.effective_status;
+  if (["ARCHIVED", "DELETED"].includes(st.status) || ["ARCHIVED", "DELETED"].includes(eff)) return { label: st.status === "DELETED" || eff === "DELETED" ? "Deleted" : "Archived", tone: "muted", action: null };
+  const allOn = st.status === "ACTIVE" && st.adset_status === "ACTIVE" && st.campaign_status === "ACTIVE";
+  if (!allOn) return { label: eff === "IN_PROCESS" ? "Updating…" : "Not live", tone: "warn", action: "resume" };
+  if (eff === "PENDING_REVIEW") return { label: "In review", tone: "warn", action: "pause" };
+  if (eff === "DISAPPROVED" || eff === "WITH_ISSUES") return { label: eff === "DISAPPROVED" ? "Rejected" : "Has issues", tone: "bad", action: "pause" };
+  if (eff === "IN_PROCESS") return { label: "Updating…", tone: "warn", action: "pause" };
+  return { label: "Live", tone: "good", action: "pause" };
+}
+
 function BuildHistory() {
   const [rows, setRows] = useState<any[]>([]);
-  const [status, setStatus] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<Record<string, LiveStatus>>({});
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+
+  async function refreshStatus(ids: string[]) {
+    if (!ids.length) return;
+    const { data } = await supabase.functions.invoke("fb-ad-control", { body: { action: "status", ad_ids: ids } });
+    if (data?.ads) setStatus((s) => ({ ...s, ...data.ads }));
+  }
+
   useEffect(() => {
-    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(async ({ data }) => {
+    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(({ data }) => {
       setRows(data ?? []);
-      const ids = (data ?? []).map((r: any) => r.ad_id).filter(Boolean);
-      if (ids.length) {
-        const { data: ads } = await supabase.from("fb_ads").select("ad_id,effective_status").in("ad_id", ids);
-        setStatus(Object.fromEntries((ads ?? []).map((a: any) => [a.ad_id, a.effective_status])));
-      }
+      refreshStatus((data ?? []).map((r: any) => r.ad_id).filter(Boolean));
     });
   }, []);
 
   async function act(adId: string, action: "pause" | "resume") {
     const text = action === "pause"
-      ? "Indha ad-a PAUSE pannanuma? Spend udane nikkum. Campaign / ad set maaraadhu."
+      ? "Indha ad-a PAUSE pannanuma? Spend udane nikkum."
       : "Indha ad-a LIVE pannanuma? Ad, ad set, campaign moonum ON aagum, budget padi spend aagum.";
     if (!window.confirm(text)) return;
     setBusy(adId); setMsg("");
     try {
-      const r = await runAdAction(adId, action, action === "resume");
-      setStatus((s) => ({ ...s, [adId]: r?.effective_status ?? (action === "pause" ? "PAUSED" : "ACTIVE") }));
-      setMsg(action === "pause" ? "⏸ Ad pause aagiduchu." : "🚀 Ad live aagiduchu (Facebook review-ku konja neram aagum).");
+      await runAdAction(adId, action, action === "resume");
+      setMsg(action === "pause" ? "⏸ Ad pause aagiduchu." : "🚀 Ad live aagiduchu. Facebook review mudinjadhum run aagum.");
+      await refreshStatus([adId]);
     } catch (e: any) { setMsg("❌ " + e.message); }
     setBusy("");
   }
@@ -603,6 +619,7 @@ function BuildHistory() {
           <tbody>
             {rows.map((r) => {
               const st = r.ad_id ? status[r.ad_id] : undefined;
+              const view = st ? liveView(st) : null;
               return (
                 <tr key={r.id}>
                   <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
@@ -611,14 +628,10 @@ function BuildHistory() {
                   <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
                     {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
                   </td>
-                  <td>{r.ok && r.ad_id ? (st ?? "—") : ""}</td>
+                  <td>{r.ok && r.ad_id ? (view ? <span className={"pill " + view.tone} title={st?.effective_status}>{view.label}</span> : "…") : ""}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
-                    {r.ok && r.ad_id && (
-                      <>
-                        <button className="btn small" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>{" "}
-                        <button className="btn small" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>▶ Live</button>
-                      </>
-                    )}
+                    {view?.action === "pause" && <button className="btn small act pause" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>}
+                    {view?.action === "resume" && <button className="btn small act resume" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>🚀 Go live</button>}
                   </td>
                 </tr>
               );
@@ -626,7 +639,7 @@ function BuildHistory() {
           </tbody>
         </table>
       </div>
-      <p className="muted small">Status "—" na sync aagala innum (dhinamum kaalai 6:13 sync aagum, illa mela "Refresh from Facebook" click pannunga). Pause / Live button eppovume work aagum.</p>
+      <p className="muted small"><b>Not live</b> = paused, innum publish pannala → 🚀 Go live. <b>Live</b> / <b>In review</b> = ON → ⏸ Pause. <b>Updating</b> = Facebook ippo dhaan maathudhu, sila nimisham kazhichu refresh pannunga. <b>Archived / Deleted</b> = Ads Manager-la remove aanadhu, edhuvum panna mudiyaadhu.</p>
     </section>
   );
 }
