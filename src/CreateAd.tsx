@@ -110,7 +110,8 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
   const [level, setLevel] = useState<"adset" | "ad">("adset");
   const [adName, setAdName] = useState("");
   const [adsetName, setAdsetName] = useState("");
-  const [budget, setBudget] = useState("");
+  const [budget, setBudget] = useState("200");
+  const [campaignName, setCampaignName] = useState("");
   const [changeCreative, setChangeCreative] = useState(false);
   const [creative, setCreative] = useState<Creative>(emptyCreative());
   const [busy, setBusy] = useState(false);
@@ -123,7 +124,7 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
       setDetails(d);
       setAdName(`${d.name} - Copy`);
       setAdsetName(`${d.adset?.name ?? "Ad set"} - Copy`);
-      setBudget(d.adset?.daily_budget ? String(d.adset.daily_budget) : "");
+      setCampaignName(`${d.campaign?.name ?? "Campaign"} - Copy`);
       const c = d.creative ?? {};
       setCreative({ ...emptyCreative(), name: `${d.name} - Copy`, format: c.format ?? "image", message: c.message ?? "", headline: c.headline ?? "", description: c.description ?? "",
         cta: c.cta ?? "SIGN_UP", form_id: c.form_id ?? "", image_hash: c.image_hash ?? "", image_url: c.thumbnail_url ?? "", video_id: c.video_id ?? "", thumbnail_url: c.thumbnail_url ?? "",
@@ -139,7 +140,8 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
       const r = await builder<Built>("duplicate", {
         ad_id: adId, level, ad_name: adName,
         adset_name: level === "adset" ? adsetName : undefined,
-        daily_budget: level === "adset" && budget ? Number(budget) : undefined,
+        campaign_name: level === "adset" ? campaignName : undefined,
+        daily_budget: level === "adset" ? Number(budget) : undefined,
         creative: changeCreative ? creative : undefined,
       });
       onBuilt(r);
@@ -173,7 +175,7 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
       <div className="radio-row">
         <label className={"radio-card" + (level === "adset" ? " on" : "")}>
           <input type="radio" checked={level === "adset"} onChange={() => setLevel("adset")} />
-          <b>New ad set + ad</b><span>Adhe campaign-la pudhu ad set. Audience / budget thaniya test pannalaam.</span>
+          <b>New campaign + ad set + ad</b><span>Adhe audience + adhe ad, thaniya campaign-la thaniya budget-oda. Pudhu location / audience test panna.</span>
         </label>
         <label className={"radio-card" + (level === "ad" ? " on" : "")}>
           <input type="radio" checked={level === "ad"} onChange={() => setLevel("ad")} />
@@ -183,11 +185,10 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
       <div className="grid-form">
         <label>Ad name<input value={adName} onChange={(e) => setAdName(e.target.value)} /></label>
         {level === "adset" && <label>Ad set name<input value={adsetName} onChange={(e) => setAdsetName(e.target.value)} /></label>}
-        {level === "adset" && details?.adset?.daily_budget != null && (
-          <label>Ad set daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>
-        )}
+        {level === "adset" && <label>Campaign name<input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} /></label>}
+        {level === "adset" && <label>Daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>}
       </div>
-      {level === "adset" && details && details.adset?.daily_budget == null && <p className="muted small">Indha campaign <b>campaign budget</b> use pannudhu, so budget campaign level-la dhaan. Ads Manager-la maathalaam.</p>}
+      {level === "adset" && <p className="muted small">Facebook API pazhaya "Quality lead" campaign-ukkulla pudhu ad set poda vidaadhu, adhanaala pudhu campaign-aa create aagum (Leads goal). Pazhaya campaign maaraadhu.</p>}
 
       <label className="check" style={{ marginTop: 12 }}>
         <input type="checkbox" checked={changeCreative} onChange={(e) => setChangeCreative(e.target.checked)} /> Pudhu image / video / text podanum
@@ -196,7 +197,7 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
 
       {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
       <div className="modal-btns" style={{ marginTop: 16 }}>
-        <button className="btn primary" disabled={busy || !adId} onClick={submit}>{busy ? "Facebook la copy panrom…" : "⧉ Create copy (paused)"}</button>
+        <button className="btn primary" disabled={busy || !adId || (level === "adset" && Number(budget) < 100)} onClick={submit}>{busy ? "Facebook la copy panrom…" : "⧉ Create copy (paused)"}</button>
       </div>
     </section>
   );

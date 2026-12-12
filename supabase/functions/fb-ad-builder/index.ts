@@ -224,21 +224,41 @@ Deno.serve(async (request) => {
 
     if (action === "duplicate") {
       // Facebook's /copies on an ad re-posts its creative, and old creatives carry the deprecated
-      // standard_enhancements field (error 3858504). So the ad set is copied without its ads, and the
-      // new ad is created fresh, pointing at the source creative (or a rebuilt / new creative).
+      // standard_enhancements field (error 3858504). So the new ad is created fresh, pointing at the source creative (or a rebuilt / new creative).
       const adId = String(input?.ad_id ?? "");
       if (!/^\d+$/.test(adId)) return json(400, { error: "Bad ad id" });
       const level = input?.level === "adset" ? "adset" : "ad";
       const src = await graph(adId, "GET", { fields: "name,adset_id,campaign_id,creative{id,name,object_story_spec}" });
       const adName = str(input?.ad_name, 200) || `${src.name} - Copy`;
       let newAdsetId = String(src.adset_id);
-      if (level === "adset" && !validateOnly) {
-        const c = await graph(`${src.adset_id}/copies`, "POST", { deep_copy: false, status_option: "PAUSED", rename_options: { rename_strategy: "ONLY_TOP_LEVEL_RENAME", rename_suffix: " - Copy" } });
-        newAdsetId = String(c.copied_adset_id);
-        const update: Record<string, unknown> = {};
-        if (str(input?.adset_name, 200)) update.name = str(input.adset_name, 200);
-        if (int(input?.daily_budget) > 0) update.daily_budget = int(input.daily_budget) * 100;
-        if (Object.keys(update).length) await graph(newAdsetId, "POST", update);
+      let newCampaignId = "";
+      if (level === "adset") {
+        // The account's campaigns use campaign budget + "Quality lead" ad sets, which the API can neither
+        // copy nor add to. So the ad set is rebuilt in a NEW paused campaign with the same audience.
+        const budget = int(input?.daily_budget) || 200;
+        if (budget < 100) throw new FbError("Daily budget must be at least ₹100");
+        const srcSet = await graph(String(src.adset_id), "GET", { fields: "name,targeting,campaign{name,special_ad_categories,special_ad_category_country}" });
+        const cats = srcSet.campaign?.special_ad_categories ?? [];
+        const realCats = Array.isArray(cats) ? cats.filter((x: string) => x && x !== "NONE") : [];
+        const camp = await graph(`${account}/campaigns`, "POST", {
+          name: str(input?.campaign_name, 200) || `${srcSet.campaign?.name ?? "Campaign"} - Copy`, objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
+          daily_budget: budget * 100, bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+          special_ad_categories: realCats, special_ad_category_country: realCats.length ? (srcSet.campaign?.special_ad_category_country ?? ["IN"]) : undefined, ...vo,
+        });
+        if (!validateOnly) {
+          newCampaignId = String(camp.id);
+          try {
+            const t = { ...(srcSet.targeting ?? {}) };
+            const set = await graph(`${account}/adsets`, "POST", {
+              name: str(input?.adset_name, 200) || `${srcSet.name} - Copy`, campaign_id: newCampaignId, status: "PAUSED",
+              billing_event: "IMPRESSIONS", optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", promoted_object: { page_id: pageId }, targeting: t,
+            });
+            newAdsetId = String(set.id);
+          } catch (e) {
+            await graph(newCampaignId, "POST", { status: "DELETED" }).catch(() => {});
+            throw e;
+          }
+        }
       }
       const makeAd = (creative: Record<string, unknown>) =>
         graph(`${account}/ads`, "POST", { name: adName, adset_id: newAdsetId, creative, status: "PAUSED", ...vo });
@@ -261,13 +281,13 @@ Deno.serve(async (request) => {
           }
         }
       } catch (e) {
-        if (level === "adset" && newAdsetId !== String(src.adset_id)) { try { await graph(newAdsetId, "POST", { status: "DELETED" }); } catch { /* ignore */ } }
+        if (newCampaignId) await graph(newCampaignId, "POST", { status: "DELETED" }).catch(() => {});
         throw e;
       }
       if (validateOnly) return json(200, { ok: true, validate_only: true });
       const newAdId = String(ad.id);
-      await db.from("fb_ad_builds").insert({ kind: `duplicate_${level}`, by_email: email, source_ad_id: adId, ad_id: newAdId, adset_id: newAdsetId, campaign_id: src.campaign_id, ok: true });
-      return json(200, { ad_id: newAdId, adset_id: newAdsetId, campaign_id: String(src.campaign_id) });
+      await db.from("fb_ad_builds").insert({ kind: `duplicate_${level}`, by_email: email, source_ad_id: adId, ad_id: newAdId, adset_id: newAdsetId, campaign_id: newCampaignId || src.campaign_id, ok: true });
+      return json(200, { ad_id: newAdId, adset_id: newAdsetId, campaign_id: newCampaignId || String(src.campaign_id) });
     }
 
     if (action === "create") {
