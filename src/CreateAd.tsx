@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
+import DeleteBox from "./DeleteBox";
 import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
 
 // ---------- API ----------
@@ -580,6 +581,7 @@ function BuildHistory() {
   const [status, setStatus] = useState<Record<string, LiveStatus>>({});
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [del, setDel] = useState<{ id: string; name: string } | null>(null);
 
   async function refreshStatus(ids: string[]) {
     if (!ids.length) return;
@@ -632,6 +634,7 @@ function BuildHistory() {
                   <td style={{ whiteSpace: "nowrap" }}>
                     {view?.action === "pause" && <button className="btn small act pause" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>}
                     {view?.action === "resume" && <button className="btn small act resume" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>🚀 Go live</button>}
+                    {view && view.action !== null && <> <button className="btn small act del" title="Delete" onClick={() => setDel({ id: r.ad_id, name: `Ad ${r.ad_id}` })}>🗑</button></>}
                   </td>
                 </tr>
               );
@@ -639,7 +642,11 @@ function BuildHistory() {
           </tbody>
         </table>
       </div>
-      <p className="muted small"><b>Not live</b> = paused, innum publish pannala → 🚀 Go live. <b>Live</b> / <b>In review</b> = ON → ⏸ Pause. <b>Updating</b> = Facebook ippo dhaan maathudhu, sila nimisham kazhichu refresh pannunga. <b>Archived / Deleted</b> = Ads Manager-la remove aanadhu, edhuvum panna mudiyaadhu.</p>
+      {del && (
+        <DeleteBox adId={del.id} adName={del.name} onClose={() => setDel(null)}
+          onDone={(text) => { setDel(null); setMsg(text); refreshStatus([del.id]); }} />
+      )}
+      <p className="muted small"><b>Not live</b> = paused, innum publish pannala → 🚀 Go live. <b>Live</b> / <b>In review</b> = ON → ⏸ Pause. <b>Updating</b> = Facebook ippo dhaan maathudhu, sila nimisham kazhichu refresh pannunga. <b>Archived / Deleted</b> = remove aanadhu, edhuvum panna mudiyaadhu. 🗑 = ad / ad set / campaign delete.</p>
     </section>
   );
 }

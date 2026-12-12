@@ -25,6 +25,8 @@ async function graph(path: string, method: "GET" | "POST", params: Record<string
   return body;
 }
 
+const validateOnlyDelete = (input: any) => input?.validate_only === true;
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
   if (request.method !== "POST") return json(405, { error: "Method not allowed" });
@@ -58,6 +60,50 @@ Deno.serve(async (request) => {
         if (a) ads[id] = { status: a.status, effective_status: a.effective_status, adset_status: a.adset?.status ?? null, campaign_status: a.campaign?.status ?? null };
       }));
       return json(200, { ads });
+    } catch (error) {
+      return json(500, { error: error instanceof Error ? error.message : "Unknown error" });
+    }
+  }
+
+  // Delete an ad, its ad set or its campaign. {"action": "delete_info" | "delete", "ad_id", "level": "ad" | "adset" | "campaign"}
+  // delete_info only reads (names and how many ads would go). delete sets status DELETED on Facebook: it cannot be undone.
+  if (input?.action === "delete_info" || input?.action === "delete") {
+    const adId = String(input?.ad_id ?? "");
+    if (!/^\d+$/.test(adId)) return json(400, { error: "Bad ad id" });
+    const { data: state } = await db.from("fb_metrics_state").select("ad_account_id").maybeSingle();
+    try {
+      const ad = await graph(adId, "GET", { fields: "name,status,account_id,adset{id,name,status},campaign{id,name,status}" });
+      if (!state || String(ad.account_id) !== String(state.ad_account_id)) return json(404, { error: "Ad not found in this ad account" });
+      const live = async (edge: string) => {
+        const r = await graph(edge, "GET", { fields: "id,effective_status", limit: "500" });
+        return (r.data ?? []).filter((x: any) => !["DELETED", "ARCHIVED"].includes(x.effective_status)).length;
+      };
+      if (input.action === "delete_info") {
+        const [adsetAds, campaignAds, campaignSets] = await Promise.all([
+          live(`${ad.adset.id}/ads`), live(`${ad.campaign.id}/ads`), live(`${ad.campaign.id}/adsets`),
+        ]);
+        return json(200, {
+          ad: { id: adId, name: ad.name, status: ad.status },
+          adset: { id: ad.adset.id, name: ad.adset.name, status: ad.adset.status, ads: adsetAds },
+          campaign: { id: ad.campaign.id, name: ad.campaign.name, status: ad.campaign.status, ads: campaignAds, adsets: campaignSets },
+        });
+      }
+      if (validateOnlyDelete(input)) return json(400, { error: "validate_only is not supported for delete" });
+      if (email === "system-check") return json(403, { error: "Forbidden" });
+      const level = ["ad", "adset", "campaign"].includes(input?.level) ? input.level : "ad";
+      const target = level === "ad" ? adId : level === "adset" ? ad.adset.id : ad.campaign.id;
+      const targetName = level === "ad" ? ad.name : level === "adset" ? ad.adset.name : ad.campaign.name;
+      try {
+        await graph(target, "POST", { status: "DELETED" });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "Unknown error";
+        await db.from("fb_ad_actions").insert({ ad_id: adId, ad_name: `${level}: ${targetName}`, action: `delete_${level}`, by_email: email, ok: false, error: message.slice(0, 500) });
+        throw e;
+      }
+      const col = level === "ad" ? "ad_id" : level === "adset" ? "adset_id" : "campaign_id";
+      await db.from("fb_ads").update({ status: "DELETED", effective_status: "DELETED", updated_at: new Date().toISOString() }).eq(col, target);
+      await db.from("fb_ad_actions").insert({ ad_id: adId, ad_name: `${level}: ${targetName}`, action: `delete_${level}`, by_email: email, ok: true, status_after: "DELETED" });
+      return json(200, { ok: true, level, id: target, name: targetName });
     } catch (error) {
       return json(500, { error: error instanceof Error ? error.message : "Unknown error" });
     }

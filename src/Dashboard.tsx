@@ -3,6 +3,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 import { supabase } from "./supabase";
 import { Logo } from "./App";
 import CreateAd from "./CreateAd";
+import DeleteBox from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
   addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
@@ -37,6 +38,15 @@ function ActionButton({ ad }: { ad: AdStats }) {
   );
 }
 
+// Lets any ad row ask to delete the ad / ad set / campaign; the Dashboard shows the delete box.
+const DeleteCtx = createContext<(ad: AdStats) => void>(() => {});
+
+function DeleteButton({ ad }: { ad: AdStats }) {
+  const ask = useContext(DeleteCtx);
+  if (["DELETED", "ARCHIVED"].includes(ad.status)) return null;
+  return <button className="btn act del" onClick={() => ask(ad)} title="Ad / ad set / campaign delete pannu">🗑</button>;
+}
+
 type Status = { last_run_at: string | null; last_ok_at: string | null; last_error: string | null };
 
 export default function Dashboard({ email }: { email: string }) {
@@ -56,6 +66,7 @@ export default function Dashboard({ email }: { email: string }) {
   const [withParents, setWithParents] = useState(true);
   const [acting, setActing] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deleting, setDeleting] = useState<AdStats | null>(null);
 
   const range = useMemo(() => {
     if (preset === "custom") return custom;
@@ -163,6 +174,7 @@ export default function Dashboard({ email }: { email: string }) {
 
   return (
     <ActionCtx.Provider value={askAction}>
+    <DeleteCtx.Provider value={setDeleting}>
     <div className="app">
       <header className="top">
         <div className="brand">
@@ -270,8 +282,17 @@ export default function Dashboard({ email }: { email: string }) {
           onConfirm={confirmAction}
         />
       )}
+      {deleting && (
+        <DeleteBox
+          adId={deleting.ad_id}
+          adName={deleting.name}
+          onClose={() => setDeleting(null)}
+          onDone={(text) => { setDeleting(null); setToast({ ok: true, text }); load(); }}
+        />
+      )}
       {toast && <div className={"toast " + (toast.ok ? "ok" : "bad")} onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
+    </DeleteCtx.Provider>
     </ActionCtx.Provider>
   );
 }
@@ -510,7 +531,7 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
                   <AdName ad={s} />
                 </td>
                 {cols.map((c) => <td key={c.key}>{c.fmt(c.get(s))}</td>)}
-                <td><ActionButton ad={s} /></td>
+                <td style={{ whiteSpace: "nowrap" }}><ActionButton ad={s} /> <DeleteButton ad={s} /></td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={cols.length + 2} className="muted">Ads illa.</td></tr>}
@@ -697,7 +718,7 @@ function RankCard({ title, ads, tone, empty, settings, showVisits }: { title: st
               <div><b>{showVisits ? s.site_visits : s.leads}</b><span>{showVisits ? "visits" : "leads"}</span></div>
               <div><b>{pct(ctr(s))}</b><span>CTR</span></div>
             </div>
-            <div className="rank-act"><ActionButton ad={s} /></div>
+            <div className="rank-act"><ActionButton ad={s} /> <DeleteButton ad={s} /></div>
           </li>
         ))}
       </ol>

@@ -237,3 +237,9 @@ tbody tr:hover { background: #fbfaf6; }
 .pill.warn { background: #fdf3d6; color: #8a6400; }
 .pill.bad { background: #fbe4e0; color: var(--bad); }
 .pill.muted { background: #eee; color: var(--grey); }
+.btn.act.del { color: var(--bad); border-color: #f0c6be; padding: 4px 8px; }
+.del-opts { display: flex; flex-direction: column; gap: 8px; }
+.del-opts .radio-card { display: flex; flex-direction: column; gap: 2px; }
+.del-name { font-size: 13px; color: var(--ink); font-weight: 500; }
+.del-type { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.del-type input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
