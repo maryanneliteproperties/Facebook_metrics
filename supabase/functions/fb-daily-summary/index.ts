@@ -97,11 +97,12 @@ Deno.serve(async (request) => {
   const leads = perAd.reduce((s, a) => s + a.leads, 0);
   const cpl = leads ? spend / leads : null;
 
+  // Same split as the dashboard: Best = CPL within target; Worst = 0 leads after minSpend, then CPL over target.
   const withLeads = perAd.filter((a) => a.leads > 0).sort((a, b) => a.cpl! - b.cpl!);
-  const best = withLeads.find((a) => !a.hiring) ?? withLeads[0];
-  const zero = perAd.filter((a) => a.leads === 0 && a.spend >= minSpend).sort((a, b) => b.spend - a.spend)[0];
-  const worstCpl = [...withLeads].reverse().find((a) => a.cpl! > target && a !== best);
-  const worst = zero ?? worstCpl;
+  const bestList = withLeads.filter((a) => Math.round(a.cpl!) <= target).slice(0, 10);
+  const zeroList = perAd.filter((a) => a.leads === 0 && a.spend >= minSpend).sort((a, b) => b.spend - a.spend);
+  const overList = withLeads.filter((a) => Math.round(a.cpl!) > target).reverse();
+  const worstList = [...zeroList, ...overList].slice(0, 10);
 
   const alerts: string[] = [];
   for (const a of perAd) {
@@ -117,12 +118,14 @@ Deno.serve(async (request) => {
   const lines: string[] = [];
   if (spend) {
     lines.push(`${crmCount} leads reached the CRM`);
-    if (best) lines.push(`🏆 Best: ${short(best.name)} — ${inr(best.cpl!)} CPL (${best.leads})`);
-    if (worst) lines.push(`⚠️ Worst: ${short(worst.name)} — ${worst.leads ? `${inr(worst.cpl!)} CPL` : `${inr(worst.spend)}, 0 leads`}`);
+    lines.push(bestList.length ? `🏆 Best ${bestList.length} (within ${inr(target)} CPL):` : `🏆 Best: no ad within ${inr(target)} CPL`);
+    bestList.forEach((a, i) => lines.push(`${i + 1}. ${short(a.name, 24)} — ${inr(a.cpl!)} (${a.leads})`));
+    lines.push(worstList.length ? `⚠️ Worst ${worstList.length}:` : "⚠️ Worst: none 👍");
+    worstList.forEach((a, i) => lines.push(`${i + 1}. ${short(a.name, 24)} — ${a.leads ? `${inr(a.cpl!)} (${a.leads})` : `${inr(a.spend)}, 0 leads`}`));
     lines.push(alerts.length ? `🔔 ${alerts.length} alert${alerts.length > 1 ? "s" : ""}: ${alerts.slice(0, 2).join("; ")}${alerts.length > 2 ? "…" : ""}` : "✅ No alerts");
   }
   const body = lines.join("\n");
-  const data = { date, spend, leads, cpl, crm_leads: crmCount, target_cpl: target, best, worst, alerts };
+  const data = { date, spend, leads, cpl, crm_leads: crmCount, target_cpl: target, best: bestList, worst: worstList, alerts };
 
   if (dryRun) return json(200, { title, body, data });
 
