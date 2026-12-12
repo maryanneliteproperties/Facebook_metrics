@@ -113,7 +113,7 @@ Deno.serve(async (request) => {
   const { data: state } = await db.from("fb_metrics_state").select("ad_account_id,run_key,page_id").maybeSingle();
   if (!state) return json(500, { error: "fb_metrics_state missing" });
   let email: string | undefined;
-  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details"].includes(action) || (action === "create" && validateOnly);
+  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details"].includes(action) || ((action === "create" || action === "duplicate") && validateOnly);
   if (readOnly && request.headers.get("x-run-key") === state.run_key) email = "system-check";
   if (!email) {
     const jwt = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -223,31 +223,50 @@ Deno.serve(async (request) => {
     }
 
     if (action === "duplicate") {
+      // Facebook's /copies on an ad re-posts its creative, and old creatives carry the deprecated
+      // standard_enhancements field (error 3858504). So the ad set is copied without its ads, and the
+      // new ad is created fresh, pointing at the source creative (or a rebuilt / new creative).
       const adId = String(input?.ad_id ?? "");
       if (!/^\d+$/.test(adId)) return json(400, { error: "Bad ad id" });
       const level = input?.level === "adset" ? "adset" : "ad";
-      const src = await graph(adId, "GET", { fields: "name,adset_id,campaign_id" });
-      let newAdId: string, newAdsetId: string;
-      if (level === "adset") {
-        const c = await graph(`${src.adset_id}/copies`, "POST", { deep_copy: true, status_option: "PAUSED", rename_options: { rename_strategy: "DEEP_RENAME", rename_suffix: " - Copy" } });
+      const src = await graph(adId, "GET", { fields: "name,adset_id,campaign_id,creative{id,name,object_story_spec}" });
+      const adName = str(input?.ad_name, 200) || `${src.name} - Copy`;
+      let newAdsetId = String(src.adset_id);
+      if (level === "adset" && !validateOnly) {
+        const c = await graph(`${src.adset_id}/copies`, "POST", { deep_copy: false, status_option: "PAUSED", rename_options: { rename_strategy: "ONLY_TOP_LEVEL_RENAME", rename_suffix: " - Copy" } });
         newAdsetId = String(c.copied_adset_id);
-        const ads = await graph(`${newAdsetId}/ads`, "GET", { fields: "id,name", limit: 50 });
-        newAdId = String(ads.data?.[0]?.id ?? "");
         const update: Record<string, unknown> = {};
         if (str(input?.adset_name, 200)) update.name = str(input.adset_name, 200);
         if (int(input?.daily_budget) > 0) update.daily_budget = int(input.daily_budget) * 100;
         if (Object.keys(update).length) await graph(newAdsetId, "POST", update);
-      } else {
-        const c = await graph(`${adId}/copies`, "POST", { status_option: "PAUSED", rename_options: { rename_strategy: "ONLY_TOP_LEVEL_RENAME", rename_suffix: " - Copy" } });
-        newAdId = String(c.copied_ad_id);
-        newAdsetId = String(src.adset_id);
       }
-      if (newAdId && str(input?.ad_name, 200)) await graph(newAdId, "POST", { name: str(input.ad_name, 200) });
-      if (newAdId && input?.creative) {
-        const creative = await graph(`${account}/adcreatives`, "POST", buildCreative(input.creative, pageId));
-        await graph(newAdId, "POST", { creative: { creative_id: creative.id } });
+      const makeAd = (creative: Record<string, unknown>) =>
+        graph(`${account}/ads`, "POST", { name: adName, adset_id: newAdsetId, creative, status: "PAUSED", ...vo });
+      let ad: any;
+      try {
+        if (input?.creative) {
+          const cr = await graph(`${account}/adcreatives`, "POST", buildCreative(input.creative, pageId));
+          ad = await makeAd({ creative_id: cr.id });
+        } else {
+          try {
+            ad = await makeAd({ creative_id: src.creative?.id });
+          } catch (e) {
+            // Old creative refused: rebuild it from its story spec, without the enhancements field.
+            const spec = src.creative?.object_story_spec;
+            if (!spec) throw e;
+            const clean = JSON.parse(JSON.stringify(spec));
+            for (const k of ["link_data", "video_data"]) if (clean[k]) { delete clean[k].image_url; if (k === "link_data" && clean[k].picture && clean[k].image_hash) delete clean[k].picture; }
+            const cr = await graph(`${account}/adcreatives`, "POST", { name: `${src.creative?.name ?? adName} - Copy`, object_story_spec: clean });
+            ad = await makeAd({ creative_id: cr.id });
+          }
+        }
+      } catch (e) {
+        if (level === "adset" && newAdsetId !== String(src.adset_id)) { try { await graph(newAdsetId, "POST", { status: "DELETED" }); } catch { /* ignore */ } }
+        throw e;
       }
-      await db.from("fb_ad_builds").insert({ kind: `duplicate_${level}`, by_email: email, source_ad_id: adId, ad_id: newAdId || null, adset_id: newAdsetId, campaign_id: src.campaign_id, ok: true });
+      if (validateOnly) return json(200, { ok: true, validate_only: true });
+      const newAdId = String(ad.id);
+      await db.from("fb_ad_builds").insert({ kind: `duplicate_${level}`, by_email: email, source_ad_id: adId, ad_id: newAdId, adset_id: newAdsetId, campaign_id: src.campaign_id, ok: true });
       return json(200, { ad_id: newAdId, adset_id: newAdsetId, campaign_id: String(src.campaign_id) });
     }
 
