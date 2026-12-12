@@ -45,7 +45,6 @@ export default function Dashboard({ email }: { email: string }) {
   const [campaign, setCampaign] = useState("all");
   const [activeOnly, setActiveOnly] = useState(false);
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [showSettings, setShowSettings] = useState(false);
   const [data, setData] = useState<{ daily: DailyRow[]; ads: AdInfo[]; crm: CrmRow[] } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -166,7 +165,7 @@ export default function Dashboard({ email }: { email: string }) {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <Logo />
+          <Logo size={52} />
           <div>
             <div className="brand-name">Mary Ann Elite Properties</div>
             <div className="brand-sub">Facebook Ads Metrics</div>
@@ -177,24 +176,34 @@ export default function Dashboard({ email }: { email: string }) {
             {status?.last_ok_at ? "Last sync " + new Date(status.last_ok_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Not synced yet"}
           </span>
           <button className="btn" onClick={refresh} disabled={syncing}>{syncing ? "Syncing…" : "↻ Refresh from Facebook"}</button>
-          <button className="btn ghost" onClick={() => setShowSettings((v) => !v)}>⚙ Targets</button>
           <button className="btn ghost" onClick={() => supabase.auth.signOut()} title={email}>Sign out</button>
         </div>
       </header>
 
-      {showSettings && (
-        <div className="card settings">
-          <label>
-            Target CPL (₹)
-            <input type="number" min={1} value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
-          </label>
-          <label>
-            Judge ads only after spend (₹)
-            <input type="number" min={0} value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
-          </label>
-          <p className="muted small">Indha settings indha browser la mattum save aagum. Best/Worst and Alerts idha vechu dhaan calculate aagum.</p>
+      <section className="targets" aria-label="Performance targets">
+        <div className="targets-title">
+          <b>🎯 Performance targets</b>
+          <span>CPL colours, Best &amp; Worst and Alerts use these numbers</span>
         </div>
-      )}
+        <label className="target-field">
+          <span className="tf-label">Target cost per lead</span>
+          <span className="tf-input">
+            <span>₹</span>
+            <input type="number" min={1} inputMode="numeric" value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
+          </span>
+          <span className="tf-hint">
+            <i className="dot-g" /> up to {money(settings.targetCpl)} <i className="dot-o" /> above <i className="dot-r" /> over {money(settings.targetCpl * 1.5)}
+          </span>
+        </label>
+        <label className="target-field">
+          <span className="tf-label">Minimum spend to judge an ad</span>
+          <span className="tf-input">
+            <span>₹</span>
+            <input type="number" min={0} step={100} inputMode="numeric" value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
+          </span>
+          <span className="tf-hint">Ads below this spend are not ranked yet</span>
+        </label>
+      </section>
 
       <div className="filters">
         <div className="seg">
@@ -659,7 +668,7 @@ function BestWorst({ stats, settings, actions }: { stats: AdStats[]; settings: S
       <section className="card">
         <h3>Best / Worst eppadi decide pannudhu</h3>
         <ol className="how">
-          <li><b>Mudhal filter:</b> {money(settings.minSpend)} ku mela spend aana ads mattum compare pannum. Kammiyaa spend aana ads ku innum data podhaadhu (⚙ Targets la maathalaam).</li>
+          <li><b>Mudhal filter:</b> {money(settings.minSpend)} ku mela spend aana ads mattum compare pannum. Kammiyaa spend aana ads ku innum data podhaadhu (mela Performance targets la maathalaam).</li>
           <li><b>Best</b> = <b>CPL target-ku keezha</b> irukura ads, kammi CPL mudhalla. Ivangala scale pannunga / duplicate pannunga.</li>
           <li><b>Worst</b> = mudhalla <b>spend aagi 0 leads</b> vandha ads, adhukku apram <b>target CPL-a thaandina</b> ads (adhigam irukuradhu mudhalla). Ivangala pause pannunga / creative maathunga.</li>
           <li><b>Show:</b> Top 5 / 10 / 20 / All. "All" la judge aana ovvoru ad-um Best illa Worst, rendula oru list la mattum varum.</li>

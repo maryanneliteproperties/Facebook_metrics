@@ -5,9 +5,7 @@ import Dashboard from "./Dashboard";
 
 export function Logo({ size = 40 }: { size?: number }) {
   return (
-    <div className="logo" style={{ width: size, height: size, fontSize: size * 0.38 }} aria-label="Mary Ann Elite Properties">
-      MA
-    </div>
+    <img className="logo" src="/logo-256.png" width={size} height={size} alt="Mary Ann Elite Properties" />
   );
 }
 
