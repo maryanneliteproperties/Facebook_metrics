@@ -53,9 +53,14 @@ Deno.serve(async (request) => {
   const validateOnly = input?.validate_only === true;
   if (!/^\d+$/.test(adId) || (action !== "pause" && action !== "resume")) return json(400, { error: "Bad request" });
 
-  // Only ads of this ad account (they are in fb_ads from the sync).
-  const { data: known } = await db.from("fb_ads").select("ad_id,name").eq("ad_id", adId).maybeSingle();
-  if (!known) return json(404, { error: "Ad not found in this ad account" });
+  // Only ads of this ad account: synced ones are in fb_ads; a just-created ad is checked on Facebook.
+  let { data: known } = await db.from("fb_ads").select("ad_id,name").eq("ad_id", adId).maybeSingle();
+  if (!known) {
+    const { data: state } = await db.from("fb_metrics_state").select("ad_account_id").maybeSingle();
+    const fbAd = await graph(adId, "GET", { fields: "name,account_id" }).catch(() => null);
+    if (!fbAd || !state || String(fbAd.account_id) !== String(state.ad_account_id)) return json(404, { error: "Ad not found in this ad account" });
+    known = { ad_id: adId, name: fbAd.name };
+  }
 
   const status = action === "pause" ? "PAUSED" : "ACTIVE";
   const extra: Record<string, string> = validateOnly ? { execution_options: JSON.stringify(["validate_only"]) } : {};

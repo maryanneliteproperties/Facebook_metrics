@@ -232,3 +232,4 @@ tbody tr:hover { background: #fbfaf6; }
 @media (max-width: 760px) {
   .grid-form, .radio-row, .review, .preview-wrap { grid-template-columns: 1fr; }
 }
+.btn.small { padding: 4px 10px; font-size: 12.5px; }

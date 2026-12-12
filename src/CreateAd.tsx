@@ -564,30 +564,69 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
 
 function BuildHistory() {
   const [rows, setRows] = useState<any[]>([]);
+  const [status, setStatus] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
   useEffect(() => {
-    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(({ data }) => setRows(data ?? []));
+    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(async ({ data }) => {
+      setRows(data ?? []);
+      const ids = (data ?? []).map((r: any) => r.ad_id).filter(Boolean);
+      if (ids.length) {
+        const { data: ads } = await supabase.from("fb_ads").select("ad_id,effective_status").in("ad_id", ids);
+        setStatus(Object.fromEntries((ads ?? []).map((a: any) => [a.ad_id, a.effective_status])));
+      }
+    });
   }, []);
+
+  async function act(adId: string, action: "pause" | "resume") {
+    const text = action === "pause"
+      ? "Indha ad-a PAUSE pannanuma? Spend udane nikkum. Campaign / ad set maaraadhu."
+      : "Indha ad-a LIVE pannanuma? Ad, ad set, campaign moonum ON aagum, budget padi spend aagum.";
+    if (!window.confirm(text)) return;
+    setBusy(adId); setMsg("");
+    try {
+      const r = await runAdAction(adId, action, action === "resume");
+      setStatus((s) => ({ ...s, [adId]: r?.effective_status ?? (action === "pause" ? "PAUSED" : "ACTIVE") }));
+      setMsg(action === "pause" ? "⏸ Ad pause aagiduchu." : "🚀 Ad live aagiduchu (Facebook review-ku konja neram aagum).");
+    } catch (e: any) { setMsg("❌ " + e.message); }
+    setBusy("");
+  }
+
   if (!rows.length) return null;
   return (
     <section className="card">
       <h3>Recently created</h3>
+      {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>When</th><th>What</th><th>By</th><th>Result</th></tr></thead>
+          <thead><tr><th>When</th><th>What</th><th>By</th><th>Result</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (ad set)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind}</td>
-                <td>{r.by_email}</td>
-                <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
-                  {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
-                </td>
-              </tr>
-            ))}
+            {rows.map((r) => {
+              const st = r.ad_id ? status[r.ad_id] : undefined;
+              return (
+                <tr key={r.id}>
+                  <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind}</td>
+                  <td>{r.by_email}</td>
+                  <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
+                    {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
+                  </td>
+                  <td>{r.ok && r.ad_id ? (st ?? "—") : ""}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    {r.ok && r.ad_id && (
+                      <>
+                        <button className="btn small" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>{" "}
+                        <button className="btn small" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>▶ Live</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      <p className="muted small">Status "—" na sync aagala innum (dhinamum kaalai 6:13 sync aagum, illa mela "Refresh from Facebook" click pannunga). Pause / Live button eppovume work aagum.</p>
     </section>
   );
 }
