@@ -1,0 +1,592 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "./supabase";
+import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
+
+// ---------- API ----------
+async function builder<T = any>(action: string, body: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("fb-ad-builder", { body: { action, ...body } });
+  if (error) {
+    let msg = error.message;
+    try {
+      const j = await (error as any).context?.json();
+      msg = (j?.step ? `[${j.step}] ` : "") + (j?.error ?? msg);
+    } catch { /* keep */ }
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+type Form = { id: string; name: string; leads_count?: number; created_time?: string };
+type Options = { page: { id: string; name: string; picture: string | null }; token: "page" | "system_user"; forms: Form[] };
+type Geo = { key: string; name: string; type: string; region?: string; country_code?: string; country_name?: string; radius?: number };
+type Interest = { id: string; name: string; audience?: number | null; path?: string };
+type Card = { image_hash: string; url: string; headline: string; description: string };
+export type Creative = {
+  name: string; format: "image" | "video" | "carousel"; message: string; headline: string; description: string; cta: string; form_id: string;
+  image_hash: string; image_url: string; video_id: string; thumbnail_url: string; cards: Card[];
+};
+type Built = { ad_id: string; adset_id?: string; campaign_id?: string };
+
+const CTA_LABELS: Record<string, string> = {
+  SIGN_UP: "Sign up", LEARN_MORE: "Learn more", APPLY_NOW: "Apply now", GET_QUOTE: "Get quote",
+  CONTACT_US: "Contact us", BOOK_NOW: "Book now", SUBSCRIBE: "Subscribe", DOWNLOAD: "Download",
+};
+const GULF = [["IN", "India"], ["AE", "UAE"], ["SA", "Saudi Arabia"], ["QA", "Qatar"], ["KW", "Kuwait"], ["OM", "Oman"], ["BH", "Bahrain"], ["SG", "Singapore"], ["MY", "Malaysia"]] as const;
+const ACCOUNT = "494221626659721";
+const adsManagerUrl = (adId: string) => `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${ACCOUNT}&selected_ad_ids=${adId}`;
+const emptyCreative = (): Creative => ({ name: "", format: "image", message: "", headline: "", description: "", cta: "SIGN_UP", form_id: "", image_hash: "", image_url: "", video_id: "", thumbnail_url: "", cards: [] });
+const toBase64 = (file: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(file); });
+const istNowLocal = () => { const d = new Date(Date.now() + 5.5 * 3600000 + 15 * 60000); return d.toISOString().slice(0, 16); };
+const localToIso = (v: string) => (v ? new Date(v + ":00+05:30").toISOString() : undefined);
+
+// ---------- main ----------
+export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onChanged: () => void }) {
+  const [opts, setOpts] = useState<Options | null>(null);
+  const [err, setErr] = useState("");
+  const [mode, setMode] = useState<"duplicate" | "create">("duplicate");
+  const [built, setBuilt] = useState<Built | null>(null);
+
+  useEffect(() => {
+    builder<Options>("options").then(setOpts).catch((e) => setErr(e.message));
+  }, []);
+
+  if (err) return <section className="card"><div className="error">Facebook details load aagala: {err}</div></section>;
+  if (!opts) return <section className="card muted">Lead forms, page details load aagudhu…</section>;
+
+  return (
+    <>
+      {opts.token === "page" && <TokenNotice />}
+      <section className="card">
+        <div className="row-between">
+          <div>
+            <h3 style={{ margin: 0 }}>Create a lead ad</h3>
+            <div className="muted small">Page: <b>{opts.page.name}</b> · Ellaam <b>PAUSED</b>-aa create aagum. Preview paathu Publish pannunga.</div>
+          </div>
+          <div className="seg">
+            <button className={mode === "duplicate" ? "on" : ""} onClick={() => { setMode("duplicate"); setBuilt(null); }}>⧉ Duplicate best ad</button>
+            <button className={mode === "create" ? "on" : ""} onClick={() => { setMode("create"); setBuilt(null); }}>＋ Create from scratch</button>
+          </div>
+        </div>
+      </section>
+
+      {built ? (
+        <Result built={built} onDone={() => { setBuilt(null); onChanged(); }} onChanged={onChanged} />
+      ) : mode === "duplicate" ? (
+        <Duplicate stats={stats} forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
+      ) : (
+        <Wizard forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
+      )}
+      <BuildHistory />
+    </>
+  );
+}
+
+function TokenNotice() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="card notice">
+      <b>⚠️ Pudhu ad create panna Facebook System User token venum.</b>
+      <div className="small">Ippo irukura Page token-la data paakalaam, pause/resume pannalaam. Aana pudhu creative / ad create panna Facebook permission tharala.</div>
+      <button className="btn" onClick={() => setOpen((v) => !v)} style={{ marginTop: 8 }}>{open ? "Steps-a maraikka" : "Token eppadi create panradhu"}</button>
+      {open && (
+        <ol className="how" style={{ marginTop: 8 }}>
+          <li>business.facebook.com → <b>Business settings</b> → Users → <b>System users</b> → <b>Add</b> (role: Admin).</li>
+          <li>Andha system user → <b>Assign assets</b>: Ad account <b>{ACCOUNT}</b> (Manage campaigns), Page <b>Mary Ann</b> (Create ads / full control), App <b>MaryAnn</b>.</li>
+          <li><b>Generate new token</b> → App: MaryAnn → Expiry: <b>Never</b> → Permissions: ads_management, ads_read, business_management, pages_manage_ads, pages_read_engagement, pages_show_list, leads_retrieval.</li>
+          <li>Token-a copy panni Supabase → telecaller project → Edge Functions → <b>Secrets</b> → Add: name <code>FB_ADS_ACCESS_TOKEN</code>, value = token. (Chat-la podaadheenga.)</li>
+          <li>Indha page-a refresh pannunga. Indha message pogum.</li>
+        </ol>
+      )}
+    </section>
+  );
+}
+
+// ---------- duplicate ----------
+function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[]; onBuilt: (b: Built) => void }) {
+  const ranked = useMemo(() => [...stats].filter((s) => s.leads > 0).sort((a, b) => cpl(a)! - cpl(b)!), [stats]);
+  const others = useMemo(() => stats.filter((s) => s.leads === 0), [stats]);
+  const [adId, setAdId] = useState(ranked[0]?.ad_id ?? "");
+  const [details, setDetails] = useState<any>(null);
+  const [level, setLevel] = useState<"adset" | "ad">("adset");
+  const [adName, setAdName] = useState("");
+  const [adsetName, setAdsetName] = useState("");
+  const [budget, setBudget] = useState("");
+  const [changeCreative, setChangeCreative] = useState(false);
+  const [creative, setCreative] = useState<Creative>(emptyCreative());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!adId) return;
+    setDetails(null);
+    builder("ad_details", { ad_id: adId }).then((d) => {
+      setDetails(d);
+      setAdName(`${d.name} - Copy`);
+      setAdsetName(`${d.adset?.name ?? "Ad set"} - Copy`);
+      setBudget(d.adset?.daily_budget ? String(d.adset.daily_budget) : "");
+      const c = d.creative ?? {};
+      setCreative({ ...emptyCreative(), name: `${d.name} - Copy`, format: c.format ?? "image", message: c.message ?? "", headline: c.headline ?? "", description: c.description ?? "",
+        cta: c.cta ?? "SIGN_UP", form_id: c.form_id ?? "", image_hash: c.image_hash ?? "", image_url: c.thumbnail_url ?? "", video_id: c.video_id ?? "", thumbnail_url: c.thumbnail_url ?? "",
+        cards: (c.cards ?? []).map((x: any) => ({ image_hash: x.image_hash, url: "", headline: x.headline ?? "", description: x.description ?? "" })) });
+    }).catch((e) => setError(e.message));
+  }, [adId]);
+
+  const ad = stats.find((s) => s.ad_id === adId);
+
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      const r = await builder<Built>("duplicate", {
+        ad_id: adId, level, ad_name: adName,
+        adset_name: level === "adset" ? adsetName : undefined,
+        daily_budget: level === "adset" && budget ? Number(budget) : undefined,
+        creative: changeCreative ? creative : undefined,
+      });
+      onBuilt(r);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <section className="card builder">
+      <h3>1. Endha ad-a copy pannanum?</h3>
+      <select value={adId} onChange={(e) => setAdId(e.target.value)} className="wide">
+        <optgroup label="Leads vandha ads (kammi CPL mudhalla)">
+          {ranked.map((s) => <option key={s.ad_id} value={s.ad_id}>{s.name} — {money(cpl(s))} CPL · {s.leads} leads · {s.campaign}</option>)}
+        </optgroup>
+        {others.length > 0 && <optgroup label="Matha ads">{others.map((s) => <option key={s.ad_id} value={s.ad_id}>{s.name} — {s.campaign}</option>)}</optgroup>}
+      </select>
+      {ad && <div className="muted small" style={{ marginTop: 6 }}>Indha dates la: {money(ad.spend)} spend · {count(ad.leads)} leads · CPL {money(cpl(ad))} · CTR {pct(ctr(ad))}</div>}
+
+      {details && (
+        <div className="dup-detail">
+          {details.creative?.thumbnail_url && <img src={details.creative.thumbnail_url} alt="" referrerPolicy="no-referrer" />}
+          <div>
+            <div><b>{details.creative?.headline || details.name}</b></div>
+            <div className="muted small clamp3">{details.creative?.message}</div>
+            <div className="muted small">Campaign: {details.campaign?.name} · Ad set: {details.adset?.name}</div>
+          </div>
+        </div>
+      )}
+
+      <h3 style={{ marginTop: 18 }}>2. Eppadi copy pannanum?</h3>
+      <div className="radio-row">
+        <label className={"radio-card" + (level === "adset" ? " on" : "")}>
+          <input type="radio" checked={level === "adset"} onChange={() => setLevel("adset")} />
+          <b>New ad set + ad</b><span>Adhe campaign-la pudhu ad set. Audience / budget thaniya test pannalaam.</span>
+        </label>
+        <label className={"radio-card" + (level === "ad" ? " on" : "")}>
+          <input type="radio" checked={level === "ad"} onChange={() => setLevel("ad")} />
+          <b>Ad only</b><span>Adhe ad set-la innoru ad. Pudhu image / text test panna.</span>
+        </label>
+      </div>
+      <div className="grid-form">
+        <label>Ad name<input value={adName} onChange={(e) => setAdName(e.target.value)} /></label>
+        {level === "adset" && <label>Ad set name<input value={adsetName} onChange={(e) => setAdsetName(e.target.value)} /></label>}
+        {level === "adset" && details?.adset?.daily_budget != null && (
+          <label>Ad set daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>
+        )}
+      </div>
+      {level === "adset" && details && details.adset?.daily_budget == null && <p className="muted small">Indha campaign <b>campaign budget</b> use pannudhu, so budget campaign level-la dhaan. Ads Manager-la maathalaam.</p>}
+
+      <label className="check" style={{ marginTop: 12 }}>
+        <input type="checkbox" checked={changeCreative} onChange={(e) => setChangeCreative(e.target.checked)} /> Pudhu image / video / text podanum
+      </label>
+      {changeCreative && <CreativeEditor value={creative} onChange={setCreative} forms={forms} />}
+
+      {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
+      <div className="modal-btns" style={{ marginTop: 16 }}>
+        <button className="btn primary" disabled={busy || !adId} onClick={submit}>{busy ? "Facebook la copy panrom…" : "⧉ Create copy (paused)"}</button>
+      </div>
+    </section>
+  );
+}
+
+// ---------- create wizard ----------
+function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void }) {
+  const [step, setStep] = useState(1);
+  const [campaign, setCampaign] = useState({ name: "", daily_budget: "500", housing: false });
+  const [adset, setAdset] = useState({
+    name: "", start: istNowLocal(), end: "", age_min: 25, age_max: 60, gender: "all", advantage: false,
+    cities: [] as Geo[], countries: [] as string[], interests: [] as Interest[],
+  });
+  const [creative, setCreative] = useState<Creative>(emptyCreative());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const step1ok = campaign.name.trim() && Number(campaign.daily_budget) >= 100;
+  const step2ok = adset.cities.length + adset.countries.length > 0 && adset.age_min <= adset.age_max;
+  const step3ok = !!creative.form_id && (creative.format === "image" ? !!creative.image_hash : creative.format === "video" ? !!creative.video_id && !!creative.thumbnail_url : creative.cards.filter((c) => c.image_hash).length >= 2);
+
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      const r = await builder<Built>("create", {
+        campaign: { name: campaign.name, daily_budget: Number(campaign.daily_budget), housing: campaign.housing, special_countries: adset.countries.length ? adset.countries : ["IN"] },
+        adset: {
+          name: adset.name || `${campaign.name} - ad set`, start_time: localToIso(adset.start), end_time: localToIso(adset.end),
+          targeting: { cities: adset.cities.filter((g) => g.type === "city").map((g) => ({ key: g.key, radius: g.radius ?? 25 })), regions: adset.cities.filter((g) => g.type === "region").map((g) => ({ key: g.key })),
+            countries: adset.countries, age_min: adset.age_min, age_max: adset.age_max, gender: adset.gender, advantage_audience: adset.advantage, interests: adset.interests.map((i) => ({ id: i.id, name: i.name })) },
+        },
+        ad: { ...creative, name: creative.name || `${campaign.name} - ad` },
+      });
+      onBuilt(r);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <section className="card builder">
+      <div className="stepper">
+        {["Campaign", "Ad set", "Ad", "Review"].map((l, i) => (
+          <button key={l} className={step === i + 1 ? "on" : step > i + 1 ? "done" : ""} onClick={() => setStep(i + 1)}>
+            <span>{step > i + 1 ? "✓" : i + 1}</span>{l}
+          </button>
+        ))}
+      </div>
+
+      {step === 1 && (
+        <div className="grid-form">
+          <label>Campaign name<input value={campaign.name} placeholder="eg. Velavan Nagar - Dec 2026" onChange={(e) => setCampaign({ ...campaign, name: e.target.value })} /></label>
+          <label>Daily budget (₹)<input type="number" min={100} value={campaign.daily_budget} onChange={(e) => setCampaign({ ...campaign, daily_budget: e.target.value })} />
+            <small className="muted">Campaign budget (CBO) — unga matha campaigns maadhiri-ye. Naal-ku ivlo varai spend aagum.</small></label>
+          <label className="check span2">
+            <input type="checkbox" checked={campaign.housing} onChange={(e) => setCampaign({ ...campaign, housing: e.target.checked })} />
+            <span>Housing special ad category <small className="muted">— US / Canada / Europe target panna mattum kattaayam. India / Gulf-ku venaam.</small></span>
+          </label>
+          <div className="span2 muted small">Objective: <b>Leads (Instant form)</b> · Status: <b>Paused</b></div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="grid-form">
+          <label className="span2">Ad set name<input value={adset.name} placeholder={campaign.name ? `${campaign.name} - ad set` : "eg. Madurai 25 km, 25-60"} onChange={(e) => setAdset({ ...adset, name: e.target.value })} /></label>
+          <div className="span2">
+            <div className="lbl">Locations</div>
+            <GeoPicker value={adset.cities} onChange={(cities) => setAdset({ ...adset, cities })} />
+            <div className="chips" style={{ marginTop: 8 }}>
+              <span className="muted small">Full country:</span>
+              {GULF.map(([code, name]) => (
+                <button key={code} className={"chip" + (adset.countries.includes(code) ? " on" : "")}
+                  onClick={() => setAdset({ ...adset, countries: adset.countries.includes(code) ? adset.countries.filter((c) => c !== code) : [...adset.countries, code] })}>{name}</button>
+              ))}
+            </div>
+            <small className="muted">NRI buyers-ku UAE / Saudi / Qatar maadhiri countries select pannunga.</small>
+          </div>
+          <label>Age from<input type="number" min={18} max={65} value={adset.age_min} onChange={(e) => setAdset({ ...adset, age_min: Number(e.target.value) })} /></label>
+          <label>Age to<input type="number" min={18} max={65} value={adset.age_max} onChange={(e) => setAdset({ ...adset, age_max: Number(e.target.value) })} /></label>
+          <label>Gender<select value={adset.gender} onChange={(e) => setAdset({ ...adset, gender: e.target.value })}><option value="all">All</option><option value="male">Men</option><option value="female">Women</option></select></label>
+          <label className="check" style={{ alignSelf: "end" }}>
+            <input type="checkbox" checked={adset.advantage} onChange={(e) => setAdset({ ...adset, advantage: e.target.checked })} />
+            <span>Advantage+ audience <small className="muted">(Facebook audience-a expand pannum)</small></span>
+          </label>
+          <div className="span2">
+            <div className="lbl">Interests (optional)</div>
+            <InterestPicker value={adset.interests} onChange={(interests) => setAdset({ ...adset, interests })} />
+          </div>
+          <label>Start (IST)<input type="datetime-local" value={adset.start} onChange={(e) => setAdset({ ...adset, start: e.target.value })} /></label>
+          <label>End (optional)<input type="datetime-local" value={adset.end} onChange={(e) => setAdset({ ...adset, end: e.target.value })} /></label>
+          <div className="span2 muted small">Placements: Advantage+ (Facebook, Instagram, Messenger — Facebook thaanaa choose pannum).</div>
+        </div>
+      )}
+
+      {step === 3 && <CreativeEditor value={creative} onChange={setCreative} forms={forms} />}
+
+      {step === 4 && (
+        <div className="review">
+          <div><span>Campaign</span><b>{campaign.name || "—"}</b> · {money(Number(campaign.daily_budget))}/day · Leads{campaign.housing ? " · Housing" : ""}</div>
+          <div><span>Ad set</span><b>{adset.name || `${campaign.name} - ad set`}</b></div>
+          <div><span>Locations</span>{[...adset.cities.map((g) => g.type === "city" ? `${g.name} +${g.radius ?? 25} km` : g.name), ...adset.countries].join(", ") || "—"}</div>
+          <div><span>Audience</span>Age {adset.age_min}–{adset.age_max} · {adset.gender === "all" ? "All genders" : adset.gender === "male" ? "Men" : "Women"}{adset.interests.length ? ` · ${adset.interests.map((i) => i.name).join(", ")}` : ""}{adset.advantage ? " · Advantage+" : ""}</div>
+          <div><span>Schedule</span>{adset.start ? adset.start.replace("T", " ") : "Now"}{adset.end ? ` → ${adset.end.replace("T", " ")}` : " → ongoing"}</div>
+          <div><span>Ad</span><b>{creative.name || `${campaign.name} - ad`}</b> · {creative.format} · {CTA_LABELS[creative.cta]}</div>
+          <div><span>Lead form</span>{forms.find((f) => f.id === creative.form_id)?.name ?? "—"}</div>
+          <div><span>Headline</span>{creative.headline || "—"}</div>
+          <div className="span2"><span>Primary text</span><div className="clamp3">{creative.message || "—"}</div></div>
+          {!step1ok && <div className="error">Step 1: campaign name, ₹100+ budget venum.</div>}
+          {!step2ok && <div className="error">Step 2: kammiyaa oru location venum.</div>}
+          {!step3ok && <div className="error">Step 3: lead form-um {creative.format === "carousel" ? "2+ images" : creative.format === "video" ? "video (processing mudinjirukanum)" : "image"}-um venum.</div>}
+        </div>
+      )}
+
+      {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
+      <div className="modal-btns" style={{ marginTop: 16 }}>
+        {step > 1 && <button className="btn" onClick={() => setStep(step - 1)}>← Back</button>}
+        {step < 4 && <button className="btn primary" disabled={(step === 1 && !step1ok) || (step === 2 && !step2ok) || (step === 3 && !step3ok)} onClick={() => setStep(step + 1)}>Next →</button>}
+        {step === 4 && <button className="btn primary" disabled={busy || !step1ok || !step2ok || !step3ok} onClick={submit}>{busy ? "Facebook la create panrom…" : "＋ Create (paused)"}</button>}
+      </div>
+    </section>
+  );
+}
+
+// ---------- creative editor ----------
+function CreativeEditor({ value, onChange, forms }: { value: Creative; onChange: (c: Creative) => void; forms: Form[] }) {
+  const set = (p: Partial<Creative>) => onChange({ ...value, ...p });
+  const [uploading, setUploading] = useState("");
+  const [upErr, setUpErr] = useState("");
+  const poll = useRef<number | null>(null);
+  useEffect(() => () => { if (poll.current) clearInterval(poll.current); }, []);
+
+  async function uploadImage(file: File) {
+    setUpErr(""); setUploading("Image upload aagudhu…");
+    try {
+      const r = await builder<{ hash: string; url: string }>("upload_image", { name: file.name, base64: await toBase64(file) });
+      return { hash: r.hash, url: r.url || URL.createObjectURL(file) };
+    } catch (e: any) { setUpErr(e.message); return null; }
+    finally { setUploading(""); }
+  }
+
+  async function uploadVideo(file: File) {
+    setUpErr(""); setUploading("Video upload aagudhu… (periya file-na konjam neram aagum)");
+    try {
+      const u = await builder<{ path: string; token: string }>("video_upload_url", { name: file.name });
+      const { error } = await supabase.storage.from("fb-ad-media").uploadToSignedUrl(u.path, u.token, file, { contentType: file.type || "video/mp4" });
+      if (error) throw new Error(error.message);
+      setUploading("Facebook-ku anuppurom…");
+      const v = await builder<{ video_id: string }>("register_video", { path: u.path, name: file.name });
+      onChange({ ...value, video_id: v.video_id, thumbnail_url: "" });
+      setUploading("Facebook video process panudhu…");
+      if (poll.current) clearInterval(poll.current);
+      poll.current = window.setInterval(async () => {
+        const s = await builder<{ status: string; thumbnail: string | null; progress: number | null }>("video_status", { video_id: v.video_id }).catch(() => null);
+        if (!s) return;
+        if (s.status === "ready" && s.thumbnail) {
+          clearInterval(poll.current!); poll.current = null; setUploading("");
+          onChange({ ...value, video_id: v.video_id, thumbnail_url: s.thumbnail });
+        } else if (s.status === "error") {
+          clearInterval(poll.current!); poll.current = null; setUploading(""); setUpErr("Facebook video process panna mudiyala. Vera format (MP4) try pannunga.");
+        } else setUploading(`Facebook video process panudhu… ${s.progress != null ? s.progress + "%" : ""}`);
+      }, 5000);
+    } catch (e: any) { setUpErr(e.message); setUploading(""); }
+  }
+
+  return (
+    <div className="grid-form">
+      <label className="span2">Ad name<input value={value.name} placeholder="eg. Velavan Nagar - 299 offer - image" onChange={(e) => set({ name: e.target.value })} /></label>
+      <div className="span2">
+        <div className="lbl">Format</div>
+        <div className="seg">
+          {(["image", "video", "carousel"] as const).map((f) => <button key={f} className={value.format === f ? "on" : ""} onClick={() => set({ format: f })}>{f === "image" ? "🖼 Image" : f === "video" ? "🎬 Video" : "🎞 Carousel"}</button>)}
+        </div>
+      </div>
+
+      <div className="span2 media">
+        {value.format === "image" && (
+          <>
+            {value.image_url ? <img src={value.image_url} alt="" className="media-prev" referrerPolicy="no-referrer" /> : value.image_hash ? <div className="media-prev ph">Existing image</div> : null}
+            <label className="btn upload">{value.image_hash ? "Change image" : "Upload image"}<input type="file" accept="image/*" hidden onChange={async (e) => {
+              const f = e.target.files?.[0]; if (!f) return; const r = await uploadImage(f); if (r) set({ image_hash: r.hash, image_url: r.url }); }} /></label>
+            <small className="muted">1080×1080 (square) or 1080×1350. JPG / PNG.</small>
+          </>
+        )}
+        {value.format === "video" && (
+          <>
+            {value.thumbnail_url ? <img src={value.thumbnail_url} alt="" className="media-prev" referrerPolicy="no-referrer" /> : value.video_id ? <div className="media-prev ph">Processing…</div> : null}
+            <label className="btn upload">{value.video_id ? "Change video" : "Upload video"}<input type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadVideo(f); }} /></label>
+            <small className="muted">MP4, 9:16 or 4:5, 15–60 sec best. Route videos-um podalaam.</small>
+          </>
+        )}
+        {value.format === "carousel" && (
+          <div className="cards">
+            {value.cards.map((c, i) => (
+              <div key={i} className="card-item">
+                {c.url ? <img src={c.url} alt="" referrerPolicy="no-referrer" /> : <div className="ph">Image {i + 1}</div>}
+                <input placeholder="Card headline" value={c.headline} onChange={(e) => set({ cards: value.cards.map((x, j) => j === i ? { ...x, headline: e.target.value } : x) })} />
+                <input placeholder="Card description" value={c.description} onChange={(e) => set({ cards: value.cards.map((x, j) => j === i ? { ...x, description: e.target.value } : x) })} />
+                <button className="btn ghost small-btn" onClick={() => set({ cards: value.cards.filter((_, j) => j !== i) })}>Remove</button>
+              </div>
+            ))}
+            {value.cards.length < 10 && (
+              <label className="card-item add">＋ Add image<input type="file" accept="image/*" hidden multiple onChange={async (e) => {
+                const files = Array.from(e.target.files ?? []).slice(0, 10 - value.cards.length); const add: Card[] = [];
+                for (const f of files) { const r = await uploadImage(f); if (r) add.push({ image_hash: r.hash, url: r.url, headline: "", description: "" }); }
+                set({ cards: [...value.cards, ...add] }); }} /></label>
+            )}
+            <small className="muted span2">2–10 images. Plot photos, layout, location map, amenities.</small>
+          </div>
+        )}
+        {uploading && <div className="muted small">⏳ {uploading}</div>}
+        {upErr && <div className="error">{upErr}</div>}
+      </div>
+
+      <label className="span2">Primary text<textarea rows={6} value={value.message} placeholder="🏡 மதுரையில் ... &#10;📞 88382 86576 & 96762 22700" onChange={(e) => set({ message: e.target.value })} />
+        <small className="muted">{value.message.length} / 2200. Mudhal 125 letters dhaan "See more"-ku munnaadi theriyum.</small></label>
+      <label>Headline<input value={value.headline} maxLength={120} placeholder="eg. 1 cent ₹2 lakh only" onChange={(e) => set({ headline: e.target.value })} /></label>
+      <label>Description (optional)<input value={value.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} /></label>
+      <label>Call to action<select value={value.cta} onChange={(e) => set({ cta: e.target.value })}>{Object.entries(CTA_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Lead form<select value={value.form_id} onChange={(e) => set({ form_id: e.target.value })}>
+        <option value="">— Select a form —</option>
+        {forms.map((f) => <option key={f.id} value={f.id}>{f.name}{f.leads_count != null ? ` (${f.leads_count} leads)` : ""}</option>)}
+      </select><small className="muted">Pudhu form Ads Manager / Meta Business Suite-la create pannunga, inga thaanaa varum. CRM mapping-um check pannunga.</small></label>
+    </div>
+  );
+}
+
+// ---------- pickers ----------
+function useSearch<T>(action: string) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<T[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setResults([]); return; }
+    const t = setTimeout(() => builder<{ results: T[] }>(action, { q }).then((r) => setResults(r.results)).catch(() => setResults([])), 350);
+    return () => clearTimeout(t);
+  }, [q, action]);
+  return { q, setQ, results };
+}
+
+function GeoPicker({ value, onChange }: { value: Geo[]; onChange: (v: Geo[]) => void }) {
+  const { q, setQ, results } = useSearch<Geo>("geo_search");
+  return (
+    <div className="picker">
+      <div className="chips">
+        {value.map((g) => (
+          <span key={g.key} className="chip on">
+            📍 {g.name}{g.region ? `, ${g.region}` : ""}
+            {g.type === "city" && (
+              <select value={g.radius ?? 25} onChange={(e) => onChange(value.map((x) => x.key === g.key ? { ...x, radius: Number(e.target.value) } : x))}>
+                {[17, 20, 25, 30, 40, 50, 80].map((r) => <option key={r} value={r}>+{r} km</option>)}
+              </select>
+            )}
+            <button onClick={() => onChange(value.filter((x) => x.key !== g.key))}>×</button>
+          </span>
+        ))}
+      </div>
+      <input placeholder="City / district / state search (eg. Madurai, Melur, Tamil Nadu)" value={q} onChange={(e) => setQ(e.target.value)} />
+      {results.length > 0 && (
+        <div className="dropdown">
+          {results.filter((r) => r.type === "city" || r.type === "region").map((r) => (
+            <button key={r.key} onClick={() => { if (!value.some((v) => v.key === r.key)) onChange([...value, { ...r, radius: 25 }]); setQ(""); }}>
+              {r.name}<span className="muted small"> · {r.type} · {[r.region, r.country_name].filter(Boolean).join(", ")}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InterestPicker({ value, onChange }: { value: Interest[]; onChange: (v: Interest[]) => void }) {
+  const { q, setQ, results } = useSearch<Interest>("interest_search");
+  return (
+    <div className="picker">
+      <div className="chips">{value.map((i) => <span key={i.id} className="chip on">{i.name}<button onClick={() => onChange(value.filter((x) => x.id !== i.id))}>×</button></span>)}</div>
+      <input placeholder="eg. Real estate, Investment, Agriculture, Home loan" value={q} onChange={(e) => setQ(e.target.value)} />
+      {results.length > 0 && (
+        <div className="dropdown">
+          {results.map((r) => (
+            <button key={r.id} onClick={() => { if (!value.some((v) => v.id === r.id)) onChange([...value, r]); setQ(""); }}>
+              {r.name}<span className="muted small"> · {r.path}{r.audience ? ` · ${(r.audience / 1e6).toFixed(1)}M people` : ""}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- result: preview + publish ----------
+function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void; onChanged: () => void }) {
+  const [format, setFormat] = useState("MOBILE_FEED_STANDARD");
+  const [html, setHtml] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState("");
+
+  useEffect(() => {
+    if (!built.ad_id) return;
+    setHtml(null);
+    builder<{ html: string | null }>("preview", { ad_id: built.ad_id, format }).then((r) => setHtml(r.html)).catch((e) => setErr(e.message));
+  }, [built.ad_id, format]);
+
+  async function publish() {
+    setBusy(true); setErr("");
+    try {
+      const r = await runAdAction(built.ad_id, "resume", true);
+      setLive(r.effective_status);
+      setConfirm(false);
+      onChanged();
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  // Facebook returns an <iframe> tag; only its src is used.
+  const src = html?.match(/src="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
+
+  return (
+    <section className="card builder">
+      <div className="row-between">
+        <h3 style={{ margin: 0 }}>{live ? "🚀 Ad live aagiduchu" : "✅ Paused-aa create aagiduchu"}</h3>
+        <a className="btn" href={adsManagerUrl(built.ad_id)} target="_blank" rel="noreferrer">Ads Manager-la open ↗</a>
+      </div>
+      <p className="muted small">Ad ID {built.ad_id}{built.adset_id ? ` · Ad set ${built.adset_id}` : ""}{built.campaign_id ? ` · Campaign ${built.campaign_id}` : ""}</p>
+      <div className="preview-wrap">
+        <div>
+          <div className="seg" style={{ marginBottom: 10 }}>
+            {[["MOBILE_FEED_STANDARD", "FB mobile"], ["DESKTOP_FEED_STANDARD", "FB desktop"], ["INSTAGRAM_STANDARD", "Instagram"], ["INSTAGRAM_STORY", "Story"]].map(([k, l]) => (
+              <button key={k} className={format === k ? "on" : ""} onClick={() => setFormat(k)}>{l}</button>
+            ))}
+          </div>
+          {src ? <iframe title="Ad preview" src={src} className="preview" /> : <div className="preview ph">{err ? "Preview illa" : "Preview load aagudhu…"}</div>}
+        </div>
+        <div className="publish-box">
+          {live ? (
+            <>
+              <p>Facebook review mudinjadhum (normally 15 min – 24 mani) ad run aaga aarambikkum. Ippo status: <b>{live.replace(/_/g, " ").toLowerCase()}</b>.</p>
+              <button className="btn" onClick={onDone}>Done</button>
+            </>
+          ) : (
+            <>
+              <p>Preview sariyaa irundha <b>Publish</b> pannunga. Ad, ad set, campaign moonum ON aagum, budget padi spend aagum.</p>
+              <button className="btn primary" onClick={() => setConfirm(true)}>🚀 Publish (go live)</button>
+              <button className="btn" onClick={onDone}>Paused-aave vechikiren</button>
+            </>
+          )}
+          {err && <div className="error">{err}</div>}
+        </div>
+      </div>
+      {confirm && (
+        <div className="modal-bg" onClick={busy ? undefined : () => setConfirm(false)}>
+          <div className="modal card" onClick={(e) => e.stopPropagation()}>
+            <h3>🚀 Indha ad-a live pannanumaa?</h3>
+            <p>Ad, adhoda ad set, campaign moonum Facebook la <b>ON</b> aagum. Campaign / ad set budget padi <b>dhinamum spend aagum</b>. Venumna apram Pause pannalaam.</p>
+            <div className="modal-btns">
+              <button className="btn" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
+              <button className="btn primary" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Yes, publish"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BuildHistory() {
+  const [rows, setRows] = useState<any[]>([]);
+  useEffect(() => {
+    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(({ data }) => setRows(data ?? []));
+  }, []);
+  if (!rows.length) return null;
+  return (
+    <section className="card">
+      <h3>Recently created</h3>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>What</th><th>By</th><th>Result</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (ad set)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind}</td>
+                <td>{r.by_email}</td>
+                <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
+                  {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

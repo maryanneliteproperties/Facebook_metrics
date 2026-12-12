@@ -28,3 +28,10 @@ telecaller project's publishable key): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLI
 npm install
 npm run dev
 ```
+
+## Create ads (＋ Create Ad tab)
+Edge function `fb-ad-builder` (viewer login required). Everything is created **PAUSED**; the Publish button turns on ad, ad set and campaign.
+- **Duplicate**: copies a proven ad (ad only, or ad set + ad) with optional new image/video/text.
+- **Create from scratch**: new Leads campaign (campaign budget), ad set (locations, age, gender, interests, schedule), ad (image / video / carousel + lead form).
+- Images go straight to Facebook; videos go through the private storage bucket `fb-ad-media`.
+- Creating creatives needs a **System User token** with ads_management, pages_manage_ads, pages_read_engagement, leads_retrieval, business_management, saved as the secret `FB_ADS_ACCESS_TOKEN`. The Page id is in `fb_metrics_state.page_id`.
