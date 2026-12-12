@@ -224,7 +224,6 @@ export default function Dashboard({ email }: { email: string }) {
         <label className="check">
           <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Active ads only
         </label>
-        <span className="muted small">{dayLabel(range.since)} – {dayLabel(range.until)}</span>
       </div>
 
       {status?.last_error && <div className="error">Last sync error: {status.last_error}</div>}

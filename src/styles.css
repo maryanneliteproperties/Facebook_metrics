@@ -166,3 +166,14 @@ tbody tr:hover { background: #fbfaf6; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 12px 16px; border-radius: 10px; color: #fff; z-index: 60; max-width: min(560px, 92vw); font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); cursor: pointer; }
 .toast.ok { background: var(--good); }
 .toast.bad { background: var(--bad); }
+
+/* Compact filter row: day tabs, date picker, campaign and active-only on one line */
+.filters { gap: 8px; flex-wrap: nowrap; font-size: 13px; }
+.filters .seg { flex-wrap: nowrap; padding: 2px; }
+.filters .seg button { font-size: 13px; padding: 5px 9px; white-space: nowrap; }
+.filters .dates { padding: 2px 8px; gap: 4px; font-size: 13px; white-space: nowrap; }
+.filters .dates input { font-size: 13px; padding: 4px 0; width: 118px; }
+.filters > select { font-size: 13px; padding: 6px 8px; width: 190px; min-width: 0; flex: 0 1 190px; }
+.filters .check { font-size: 13px; white-space: nowrap; }
+.filters > .muted.small { white-space: nowrap; }
+@media (max-width: 1180px) { .filters { flex-wrap: wrap; } }
