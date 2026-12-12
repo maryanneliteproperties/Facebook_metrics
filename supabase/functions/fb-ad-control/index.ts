@@ -65,6 +65,45 @@ Deno.serve(async (request) => {
     }
   }
 
+  // Campaign list with live ad counts, and deleting a campaign directly (also empty ones).
+  if (input?.action === "campaigns" || input?.action === "delete_campaign") {
+    const { data: state } = await db.from("fb_metrics_state").select("ad_account_id").maybeSingle();
+    if (!state) return json(500, { error: "fb_metrics_state missing" });
+    try {
+      if (input.action === "campaigns") {
+        const r = await graph(`act_${state.ad_account_id}/campaigns`, "GET", {
+          fields: "id,name,effective_status,created_time,daily_budget,adsets.limit(100){effective_status},ads.limit(200){effective_status}",
+          filtering: JSON.stringify([{ field: "effective_status", operator: "NOT_IN", value: ["DELETED", "ARCHIVED"] }]),
+          limit: "200",
+        });
+        const live = (x: any) => (x?.data ?? []).filter((a: any) => !["DELETED", "ARCHIVED"].includes(a.effective_status));
+        const campaigns = (r.data ?? []).map((c: any) => ({
+          id: c.id, name: c.name, status: c.effective_status, created: c.created_time,
+          daily_budget: c.daily_budget ? Number(c.daily_budget) / 100 : null,
+          adsets: live(c.adsets).length, ads: live(c.ads).length,
+          active_ads: (c.ads?.data ?? []).filter((a: any) => a.effective_status === "ACTIVE").length,
+        }));
+        return json(200, { campaigns });
+      }
+      if (email === "system-check") return json(403, { error: "Forbidden" });
+      const id = String(input?.campaign_id ?? "");
+      if (!/^\d+$/.test(id)) return json(400, { error: "Bad campaign id" });
+      const c = await graph(id, "GET", { fields: "name,account_id" });
+      if (String(c.account_id) !== String(state.ad_account_id)) return json(404, { error: "Campaign not found in this ad account" });
+      try {
+        await graph(id, "POST", { status: "DELETED" });
+      } catch (e) {
+        await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `campaign: ${c.name}`, action: "delete_campaign", by_email: email, ok: false, error: (e instanceof Error ? e.message : "error").slice(0, 500) });
+        throw e;
+      }
+      await db.from("fb_ads").update({ status: "DELETED", effective_status: "DELETED", updated_at: new Date().toISOString() }).eq("campaign_id", id);
+      await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `campaign: ${c.name}`, action: "delete_campaign", by_email: email, ok: true, status_after: "DELETED" });
+      return json(200, { ok: true, id, name: c.name });
+    } catch (error) {
+      return json(500, { error: error instanceof Error ? error.message : "Unknown error" });
+    }
+  }
+
   // Delete an ad, its ad set or its campaign. {"action": "delete_info" | "delete", "ad_id", "level": "ad" | "adset" | "campaign"}
   // delete_info only reads (names and how many ads would go). delete sets status DELETED on Facebook: it cannot be undone.
   if (input?.action === "delete_info" || input?.action === "delete") {

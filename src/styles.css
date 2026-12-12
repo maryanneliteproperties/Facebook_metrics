@@ -243,3 +243,6 @@ tbody tr:hover { background: #fbfaf6; }
 .del-name { font-size: 13px; color: var(--ink); font-weight: 500; }
 .del-type { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .del-type input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.camp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.camp-head h3 { margin: 0; margin-right: auto; }
+.camp-search { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; min-width: 200px; }

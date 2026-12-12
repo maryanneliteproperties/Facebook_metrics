@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import DeleteBox from "./DeleteBox";
+import DeleteBox, { CampaignManager } from "./DeleteBox";
 import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
 
 // ---------- API ----------
@@ -78,6 +78,7 @@ export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onCha
         <Wizard forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
       )}
       <BuildHistory />
+      <CampaignManager />
     </>
   );
 }
