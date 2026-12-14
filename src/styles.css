@@ -265,3 +265,13 @@ tbody tr:hover { background: #fbfaf6; }
 .tree td { vertical-align: top; padding-top: 10px; padding-bottom: 10px; }
 .tree th.act-col, .tree td.act-col { text-align: right; white-space: nowrap; width: 1%; }
 .tree th.num, .tree td.num { text-align: right; white-space: nowrap; width: 1%; padding-right: 24px; }
+/* Tree indentation: Campaign > Ad set > Ad, with connector lines. */
+.tree td.tree-indent1, .tree td.tree-indent2 { position: relative; }
+.tree td.tree-indent1 { padding-left: 82px; }
+.tree td.tree-indent2 { padding-left: 138px; }
+.tree td.tree-indent1::before, .tree td.tree-indent2::before {
+  content: ""; position: absolute; top: 0; height: 22px; width: 18px;
+  border-left: 2px solid #e2d6ad; border-bottom: 2px solid #e2d6ad; border-bottom-left-radius: 6px;
+}
+.tree td.tree-indent1::before { left: 56px; }
+.tree td.tree-indent2::before { left: 112px; }
