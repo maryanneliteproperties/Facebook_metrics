@@ -66,7 +66,7 @@ Deno.serve(async (request) => {
   }
 
   // Campaign list with live ad counts, and deleting a campaign directly (also empty ones).
-  if (input?.action === "campaigns" || input?.action === "delete_campaign") {
+  if (["campaigns", "campaign_tree", "delete_campaign", "delete_object"].includes(input?.action)) {
     const { data: state } = await db.from("fb_metrics_state").select("ad_account_id").maybeSingle();
     if (!state) return json(500, { error: "fb_metrics_state missing" });
     try {
@@ -85,20 +85,39 @@ Deno.serve(async (request) => {
         }));
         return json(200, { campaigns });
       }
+      if (input.action === "campaign_tree") {
+        const id = String(input?.campaign_id ?? "");
+        if (!/^\d+$/.test(id)) return json(400, { error: "Bad campaign id" });
+        const c = await graph(id, "GET", { fields: "account_id" });
+        if (String(c.account_id) !== String(state.ad_account_id)) return json(404, { error: "Campaign not found in this ad account" });
+        const notGone = JSON.stringify([{ field: "effective_status", operator: "NOT_IN", value: ["DELETED", "ARCHIVED"] }]);
+        const [sets, ads] = await Promise.all([
+          graph(`${id}/adsets`, "GET", { fields: "id,name,effective_status,daily_budget", filtering: notGone, limit: "200" }),
+          graph(`${id}/ads`, "GET", { fields: "id,name,effective_status,adset_id", filtering: notGone, limit: "500" }),
+        ]);
+        const adsets = (sets.data ?? []).map((a: any) => ({
+          id: a.id, name: a.name, status: a.effective_status, daily_budget: a.daily_budget ? Number(a.daily_budget) / 100 : null,
+          ads: (ads.data ?? []).filter((x: any) => x.adset_id === a.id).map((x: any) => ({ id: x.id, name: x.name, status: x.effective_status })),
+        }));
+        return json(200, { adsets });
+      }
+      // delete_campaign {campaign_id}, or delete_object {id, level: "campaign" | "adset" | "ad"}
       if (email === "system-check") return json(403, { error: "Forbidden" });
-      const id = String(input?.campaign_id ?? "");
-      if (!/^\d+$/.test(id)) return json(400, { error: "Bad campaign id" });
+      const level = input.action === "delete_campaign" ? "campaign" : (["campaign", "adset", "ad"].includes(input?.level) ? input.level : "");
+      const id = String(input.action === "delete_campaign" ? input?.campaign_id ?? "" : input?.id ?? "");
+      if (!level || !/^\d+$/.test(id)) return json(400, { error: "Bad request" });
       const c = await graph(id, "GET", { fields: "name,account_id" });
-      if (String(c.account_id) !== String(state.ad_account_id)) return json(404, { error: "Campaign not found in this ad account" });
+      if (String(c.account_id) !== String(state.ad_account_id)) return json(404, { error: "Not found in this ad account" });
       try {
         await graph(id, "POST", { status: "DELETED" });
       } catch (e) {
-        await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `campaign: ${c.name}`, action: "delete_campaign", by_email: email, ok: false, error: (e instanceof Error ? e.message : "error").slice(0, 500) });
+        await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `${level}: ${c.name}`, action: `delete_${level}`, by_email: email, ok: false, error: (e instanceof Error ? e.message : "error").slice(0, 500) });
         throw e;
       }
-      await db.from("fb_ads").update({ status: "DELETED", effective_status: "DELETED", updated_at: new Date().toISOString() }).eq("campaign_id", id);
-      await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `campaign: ${c.name}`, action: "delete_campaign", by_email: email, ok: true, status_after: "DELETED" });
-      return json(200, { ok: true, id, name: c.name });
+      const col = level === "ad" ? "ad_id" : level === "adset" ? "adset_id" : "campaign_id";
+      await db.from("fb_ads").update({ status: "DELETED", effective_status: "DELETED", updated_at: new Date().toISOString() }).eq(col, id);
+      await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `${level}: ${c.name}`, action: `delete_${level}`, by_email: email, ok: true, status_after: "DELETED" });
+      return json(200, { ok: true, id, level, name: c.name });
     } catch (error) {
       return json(500, { error: error instanceof Error ? error.message : "Unknown error" });
     }
