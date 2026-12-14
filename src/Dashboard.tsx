@@ -3,7 +3,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 import { supabase } from "./supabase";
 import { Logo } from "./App";
 import CreateAd, { BuildHistory } from "./CreateAd";
-import DeleteBox from "./DeleteBox";
+import DeleteBox, { TrashIcon } from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
   addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
@@ -44,7 +44,7 @@ const DeleteCtx = createContext<(ad: AdStats) => void>(() => {});
 function DeleteButton({ ad }: { ad: AdStats }) {
   const ask = useContext(DeleteCtx);
   if (["DELETED", "ARCHIVED"].includes(ad.status)) return null;
-  return <button className="btn act del" onClick={() => ask(ad)} title="Ad / ad set / campaign delete pannu">🗑</button>;
+  return <button className="btn icon-btn del-btn" onClick={() => ask(ad)} title="Delete ad / ad set / campaign"><TrashIcon /></button>;
 }
 
 type Status = { last_run_at: string | null; last_ok_at: string | null; last_error: string | null };

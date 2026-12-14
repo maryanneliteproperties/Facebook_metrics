@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import DeleteBox, { CampaignManager } from "./DeleteBox";
+import DeleteBox, { CampaignManager, TrashIcon } from "./DeleteBox";
 import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
 
 // ---------- API ----------
@@ -319,27 +319,33 @@ export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onCha
   return (
     <>
       {opts.token === "page" && <TokenNotice />}
-      <section className="card">
-        <div className="row-between">
-          <div>
-            <h3 style={{ margin: 0 }}>Create a lead ad</h3>
-            <div className="muted small">Page: <b>{opts.page.name}</b> · Ellaam <b>PAUSED</b>-aa create aagum. Preview paathu Publish pannunga.</div>
-          </div>
-          <div className="seg">
-            <button className={mode === "duplicate" ? "on" : ""} onClick={() => { setMode("duplicate"); setBuilt(null); }}>⧉ Duplicate best ad</button>
-            <button className={mode === "create" ? "on" : ""} onClick={() => { setMode("create"); setBuilt(null); }}>＋ Create from scratch</button>
-          </div>
-        </div>
-      </section>
+      <div className="create-split">
+        <div className="create-left">
+          <section className="card">
+            <div className="row-between">
+              <div>
+                <h3 style={{ margin: 0 }}>Create a lead ad</h3>
+                <div className="muted small">Page: <b>{opts.page.name}</b> · Ellaam <b>PAUSED</b>-aa create aagum. Preview paathu Publish pannunga.</div>
+              </div>
+              <div className="seg">
+                <button className={mode === "duplicate" ? "on" : ""} onClick={() => { setMode("duplicate"); setBuilt(null); }}>⧉ Duplicate best ad</button>
+                <button className={mode === "create" ? "on" : ""} onClick={() => { setMode("create"); setBuilt(null); }}>＋ Create from scratch</button>
+              </div>
+            </div>
+          </section>
 
-      {built ? (
-        <Result built={built} onDone={() => { setBuilt(null); onChanged(); }} onChanged={onChanged} />
-      ) : mode === "duplicate" ? (
-        <Duplicate stats={stats} forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
-      ) : (
-        <Wizard forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
-      )}
-      <CampaignManager />
+          {built ? (
+            <Result built={built} onDone={() => { setBuilt(null); onChanged(); }} onChanged={onChanged} />
+          ) : mode === "duplicate" ? (
+            <Duplicate stats={stats} forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
+          ) : (
+            <Wizard forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
+          )}
+        </div>
+        <div className="create-right">
+          <CampaignManager />
+        </div>
+      </div>
     </>
   );
 }
@@ -907,7 +913,7 @@ export function BuildHistory() {
                   <td style={{ whiteSpace: "nowrap" }}>
                     {view?.action === "pause" && <button className="btn small act pause" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>}
                     {view?.action === "resume" && <button className="btn small act resume" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>🚀 Go live</button>}
-                    {view && view.action !== null && <> <button className="btn small act del" title="Delete" onClick={() => setDel({ id: r.ad_id, name: `Ad ${r.ad_id}` })}>🗑</button></>}
+                    {view && view.action !== null && <> <button className="btn small icon-btn del-btn" title="Delete" onClick={() => setDel({ id: r.ad_id, name: `Ad ${r.ad_id}` })}><TrashIcon /></button></>}
                   </td>
                 </tr>
               );
