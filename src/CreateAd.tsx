@@ -171,6 +171,137 @@ export function AddAdsetModal({ campaignId, campaignName, campaignBudget, onClos
   );
 }
 
+// ---------- edit a campaign / ad set / ad ----------
+const isoToIstLocal = (v?: string | null) => (v ? new Date(new Date(v).getTime() + 5.5 * 3600000).toISOString().slice(0, 16) : "");
+
+function targetingToForm(t: any, name: string, start: string | null, end: string | null): AdsetForm {
+  const geo = t?.geo_locations ?? {};
+  const fs = Array.isArray(t?.flexible_spec) ? t.flexible_spec : [];
+  return {
+    name, start: isoToIstLocal(start), end: isoToIstLocal(end),
+    age_min: Number(t?.age_min ?? 18), age_max: Number(t?.age_max ?? 65),
+    gender: Array.isArray(t?.genders) && t.genders.length === 1 ? (t.genders[0] === 1 ? "male" : "female") : "all",
+    advantage: t?.targeting_automation?.advantage_audience === 1,
+    cities: [
+      ...(geo.cities ?? []).map((c: any) => ({ key: String(c.key), name: c.name ?? c.key, type: "city", region: c.region, radius: Number(c.radius ?? 25) })),
+      ...(geo.regions ?? []).map((r: any) => ({ key: String(r.key), name: r.name ?? r.key, type: "region" })),
+    ],
+    countries: geo.countries ?? [],
+    interests: fs.flatMap((f: any) => (f.interests ?? []).map((i: any) => ({ id: String(i.id), name: i.name }))),
+  };
+}
+
+export function EditModal({ level, id, onClose, onSaved }: { level: "campaign" | "adset" | "ad"; id: string; onClose: () => void; onSaved: (text: string) => void }) {
+  const [d, setD] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [budget, setBudget] = useState("");
+  const [adset, setAdset] = useState<AdsetForm | null>(null);
+  const [startForm, setStartForm] = useState("");
+  const [keepPins, setKeepPins] = useState(true);
+  const [creative, setCreative] = useState<Creative | null>(null);
+  const [startCreative, setStartCreative] = useState("");
+  const [forms, setForms] = useState<Form[] | null>(null);
+
+  useEffect(() => {
+    builder<any>("edit_details", { level, id }).then((r) => {
+      setD(r); setName(r.name ?? "");
+      setBudget(r.daily_budget != null ? String(r.daily_budget) : "");
+      if (level === "adset") { const f = targetingToForm(r.targeting, r.name, r.start_time, r.end_time); setAdset(f); setStartForm(JSON.stringify(f)); }
+      if (level === "ad") {
+        const c = r.creative ?? {};
+        const cr: Creative = { ...emptyCreative(), name: r.name, format: c.format ?? "image", message: c.message ?? "", headline: c.headline ?? "", description: c.description ?? "",
+          cta: c.cta ?? "SIGN_UP", form_id: c.form_id ?? "", image_hash: c.image_hash ?? "", image_url: c.thumbnail_url ?? "", video_id: c.video_id ?? "", thumbnail_url: c.thumbnail_url ?? "",
+          cards: (c.cards ?? []).map((x: any) => ({ image_hash: x.image_hash, url: "", headline: x.headline ?? "", description: x.description ?? "" })) };
+        setCreative(cr); setStartCreative(JSON.stringify({ ...cr, name: "" }));
+        builder<Options>("options").then((o) => setForms(o.forms)).catch((e) => setError(e.message));
+      }
+    }).catch((e) => setError(e.message));
+  }, [level, id]);
+
+  const pins: any[] = d?.targeting?.geo_locations?.custom_locations ?? [];
+  const creativeChanged = !!creative && JSON.stringify({ ...creative, name: "" }) !== startCreative;
+  const targetingChanged = !!adset && (JSON.stringify({ ...adset, name: "", start: "", end: "" }) !== JSON.stringify({ ...JSON.parse(startForm || "{}"), name: "", start: "", end: "" }) || !keepPins);
+  const creativeOk = !creative || (!!creative.form_id && (creative.format === "image" ? !!creative.image_hash : creative.format === "video" ? !!creative.video_id : creative.cards.filter((c) => c.image_hash).length >= 2));
+  const geoOk = !adset || adset.cities.length + adset.countries.length > 0 || (keepPins && pins.length > 0);
+
+  async function save() {
+    setBusy(true); setError("");
+    try {
+      const body: Record<string, unknown> = { level, id, name: name.trim() };
+      if ((level === "campaign" || level === "adset") && d?.daily_budget != null && budget) body.daily_budget = Number(budget);
+      if (level === "adset" && adset) {
+        const was = JSON.parse(startForm || "{}");
+        if (adset.start !== was.start) body.start_time = localToIso(adset.start) ?? "";
+        if (adset.end !== was.end) body.end_time = localToIso(adset.end) ?? "";
+        if (targetingChanged) body.targeting = { ...adsetPayload(adset, name).targeting, keep_pins: keepPins };
+      }
+      if (level === "ad" && creative && creativeChanged) body.creative = creative;
+      const r = await builder<{ unchanged?: boolean; changed?: string[] }>("edit", body);
+      onSaved(r.unchanged ? "No changes to save." : `✏️ ${level === "adset" ? "Ad set" : level === "ad" ? "Ad" : "Campaign"} "${name}" updated (${(r.changed ?? []).join(", ").replace("daily_budget", "budget").replace("targeting", "audience")}).`);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  const title = level === "campaign" ? "Campaign" : level === "adset" ? "Ad set" : "Ad";
+  return (
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
+      <div className="modal card wide-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="camp-head">
+          <h3>✏️ Edit {title.toLowerCase()}</h3>
+          <button className="btn small" onClick={onClose} disabled={busy}>✕</button>
+        </div>
+        {!d && !error && <div className="muted">Loading from Facebook…</div>}
+        {d && (
+          <>
+            {level !== "ad" && level !== "adset" && (
+              <div className="grid-form">
+                <label className="span2">Campaign name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+                {d.daily_budget != null
+                  ? <label>Daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /><small className="muted">Campaign budget shared by all its ad sets.</small></label>
+                  : <div className="muted small span2">This campaign has no campaign budget — each ad set has its own budget.</div>}
+              </div>
+            )}
+            {level === "adset" && adset && (
+              <>
+                <div className="muted small" style={{ marginBottom: 8 }}><span className="lvl-tag">Campaign</span> {d.campaign?.name}{d.optimization_goal ? ` · goal: ${String(d.optimization_goal).toLowerCase().replace(/_/g, " ")}` : ""}</div>
+                <AdsetEditor value={{ ...adset, name }} onChange={(a) => { setName(a.name); setAdset(a); }} placeholder="Ad set name" />
+                {pins.length > 0 && (
+                  <div className="pin-box">
+                    <div className="lbl">Pinned locations (from Ads Manager)</div>
+                    {pins.map((p, i) => <div key={i} className="muted small">📍 {p.name ?? p.address_string ?? `${p.latitude}, ${p.longitude}`} +{p.radius} km</div>)}
+                    <label className="check"><input type="checkbox" checked={keepPins} onChange={(e) => setKeepPins(e.target.checked)} /> Keep these pinned locations</label>
+                  </div>
+                )}
+                <div className="grid-form" style={{ marginTop: 8 }}>
+                  {d.daily_budget != null
+                    ? <label>Ad set daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>
+                    : <div className="muted small span2">Budget is set on the campaign (campaign budget).</div>}
+                </div>
+                <p className="muted small">Other settings (languages, exclusions, placements) are kept as they are.</p>
+              </>
+            )}
+            {level === "ad" && creative && (
+              <>
+                <div className="muted small" style={{ marginBottom: 8 }}><span className="lvl-tag">Campaign</span> {d.campaign?.name} &nbsp; <span className="lvl-tag">Ad set</span> {d.adset?.name}</div>
+                <div className="grid-form"><label className="span2">Ad name<input value={name} onChange={(e) => setName(e.target.value)} /></label></div>
+                {forms ? <CreativeEditor value={creative} onChange={setCreative} forms={forms} /> : <div className="muted">Loading lead forms…</div>}
+                {creativeChanged && <p className="warn-text small"><b>Changing the image, text or form</b> makes Facebook review the ad again, and the ad's learning restarts. Changing only the name does not.</p>}
+              </>
+            )}
+          </>
+        )}
+        {error && <div className="error">{error}</div>}
+        <div className="modal-btns">
+          <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn primary" onClick={save} disabled={busy || !d || !name.trim() || !creativeOk || !geoOk || (budget !== "" && Number(budget) < 100)}>{busy ? "Saving on Facebook…" : "Save changes"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------- main ----------
 export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onChanged: () => void }) {
   const [opts, setOpts] = useState<Options | null>(null);

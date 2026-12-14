@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { AddAdModal, AddAdsetModal } from "./CreateAd";
+import { AddAdModal, AddAdsetModal, EditModal } from "./CreateAd";
 
 type Level = "ad" | "adset" | "campaign";
 type Info = {
@@ -112,6 +112,7 @@ export function CampaignManager() {
   const [delError, setDelError] = useState("");
   const [msg, setMsg] = useState("");
   const [addingSet, setAddingSet] = useState<Camp | null>(null);
+  const [editing, setEditing] = useState<{ level: "campaign" | "adset" | "ad"; id: string; campaignId: string } | null>(null);
   const [adding, setAdding] = useState<{ adsetId: string; adsetName: string; campaignId: string; campaignName: string } | null>(null);
 
   function load() {
@@ -164,7 +165,7 @@ export function CampaignManager() {
         <label className="check"><input type="checkbox" checked={emptyOnly} onChange={(e) => setEmptyOnly(e.target.checked)} /> Empty campaigns only ({emptyCount})</label>
         <button className="btn small" onClick={load} title="Refresh">↻</button>
       </div>
-      <p className="muted small" style={{ marginTop: 0 }}>Click a campaign to see its ad sets and ads. Use 🗑 on any row to delete that item on its own.</p>
+      <p className="muted small" style={{ marginTop: 0 }}>Click a campaign to see its ad sets and ads. Use ✏️ to edit and 🗑 to delete any row on its own.</p>
       {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       {error && <div className="error">{error}</div>}
       {!list && !error && <div className="muted">Loading from Facebook…</div>}
@@ -185,7 +186,7 @@ export function CampaignManager() {
                     <td>{c.daily_budget != null ? `₹${c.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
                     <td>{c.adsets} ad set{c.adsets === 1 ? "" : "s"} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : `${c.ads} ad${c.ads === 1 ? "" : "s"}`}</td>
                     <td>{new Date(c.created).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
-                    <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Add ad set</button> <button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
+                    <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Add ad set</button> <button className="btn small" title="Edit campaign" onClick={() => setEditing({ level: "campaign", id: c.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
                       note: `The campaign and its ${c.adsets} ad set${c.adsets === 1 ? "" : "s"} and ${c.ads} ad${c.ads === 1 ? "" : "s"} will all be deleted.` })}>🗑</button></td>
                   </tr>,
                   t === "loading" && <tr key={c.id + "-l"}><td colSpan={6} className="muted tree-indent1">Loading…</td></tr>,
@@ -198,7 +199,7 @@ export function CampaignManager() {
                       <td>{s.daily_budget != null ? `₹${s.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
                       <td>{s.ads.length === 0 ? <span className="bad-text">0 ads</span> : `${s.ads.length} ad${s.ads.length === 1 ? "" : "s"}`}</td>
                       <td></td>
-                      <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad to this ad set" onClick={() => setAdding({ adsetId: s.id, adsetName: s.name, campaignId: c.id, campaignName: c.name })}>＋ Add ad</button> <button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
+                      <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad to this ad set" onClick={() => setAdding({ adsetId: s.id, adsetName: s.name, campaignId: c.id, campaignName: c.name })}>＋ Add ad</button> <button className="btn small" title="Edit ad set" onClick={() => setEditing({ level: "adset", id: s.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
                         note: `The ad set and its ${s.ads.length} ad${s.ads.length === 1 ? "" : "s"} will be deleted. The campaign stays.` })}>🗑</button></td>
                     </tr>,
                     ...s.ads.map((a) => (
@@ -206,7 +207,7 @@ export function CampaignManager() {
                         <td className="name tree-indent2" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad</span> {a.name}</td>
                         <td>{statusPill(a.status)}</td>
                         <td></td><td></td><td></td>
-                        <td><button className="btn small act del" title="Ad delete" onClick={() => ask({ level: "ad", id: a.id, name: a.name, campaignId: c.id, running: a.status === "ACTIVE",
+                        <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Edit ad" onClick={() => setEditing({ level: "ad", id: a.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad delete" onClick={() => ask({ level: "ad", id: a.id, name: a.name, campaignId: c.id, running: a.status === "ACTIVE",
                           note: "Only this ad will be deleted. The ad set and campaign stay." })}>🗑</button></td>
                       </tr>
                     )),
@@ -219,6 +220,14 @@ export function CampaignManager() {
         </div>
       )}
 
+      {editing && (
+        <EditModal level={editing.level} id={editing.id} onClose={() => setEditing(null)}
+          onSaved={(text) => {
+            const cid = editing.campaignId; setEditing(null); setMsg(text);
+            call<{ campaigns: Camp[] }>({ action: "campaigns" }).then((r) => setList(r.campaigns)).catch(() => {});
+            if (open[cid]) loadTree(cid);
+          }} />
+      )}
       {addingSet && (
         <AddAdsetModal campaignId={addingSet.id} campaignName={addingSet.name} campaignBudget={addingSet.daily_budget}
           onClose={() => { const id = addingSet.id; setAddingSet(null); if (open[id]) loadTree(id); }}

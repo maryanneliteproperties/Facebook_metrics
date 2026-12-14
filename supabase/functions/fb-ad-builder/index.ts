@@ -12,6 +12,7 @@
 //   create {campaign: {name, daily_budget, housing?}, adset: {name, start_time?, end_time?, targeting}, ad}
 //   add_ad {adset_id, ad}        new ad (paused) inside an existing ad set
 //   add_adset {campaign_id, adset, ad}  new ad set + first ad (paused) inside an existing campaign
+//   edit_details {level, id} / edit {level, id, name?, daily_budget?, start_time?, end_time?, targeting?, creative?}
 //   preview {ad_id}              -> {html}
 // validate_only: true on create asks Facebook to check every step without creating anything.
 // The cron run key may call only read actions and validate_only creates (used for testing).
@@ -115,7 +116,7 @@ Deno.serve(async (request) => {
   const { data: state } = await db.from("fb_metrics_state").select("ad_account_id,run_key,page_id").maybeSingle();
   if (!state) return json(500, { error: "fb_metrics_state missing" });
   let email: string | undefined;
-  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details"].includes(action) || (["create", "duplicate", "add_ad", "add_adset"].includes(action) && validateOnly);
+  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details", "edit_details"].includes(action) || (["create", "duplicate", "add_ad", "add_adset"].includes(action) && validateOnly);
   if (readOnly && request.headers.get("x-run-key") === state.run_key) email = "system-check";
   if (!email) {
     const jwt = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -346,6 +347,98 @@ Deno.serve(async (request) => {
         await graph(adsetId, "POST", { status: "DELETED" }).catch(() => {});
         throw e;
       }
+    }
+
+    // Editing. edit_details {level, id} reads the current values; edit {level, id, ...} saves changes.
+    if (action === "edit_details" || action === "edit") {
+      const level = ["campaign", "adset", "ad"].includes(input?.level) ? input.level : "";
+      const id = String(input?.id ?? "");
+      if (!level || !/^\d+$/.test(id)) return json(400, { error: "Bad request" });
+      const fields = level === "campaign" ? "account_id,name,effective_status,objective,daily_budget,lifetime_budget"
+        : level === "adset" ? "account_id,name,effective_status,optimization_goal,daily_budget,lifetime_budget,start_time,end_time,targeting,campaign{id,name,daily_budget,lifetime_budget}"
+        : "account_id,name,effective_status,campaign{id,name},adset{id,name},creative{id,name,object_story_spec,thumbnail_url,image_url}";
+      const cur = await graph(id, "GET", { fields });
+      if (String(cur.account_id) !== String(state.ad_account_id)) return json(404, { error: "Not found in this ad account" });
+      if (["ARCHIVED", "DELETED"].includes(cur.effective_status)) throw new FbError(`This ${level} is ${cur.effective_status.toLowerCase()} and cannot be edited`);
+      const rupees = (v: unknown) => (Number(v) ? Number(v) / 100 : null);
+
+      if (action === "edit_details") {
+        if (level === "campaign") return json(200, { name: cur.name, status: cur.effective_status, objective: cur.objective, daily_budget: rupees(cur.daily_budget), lifetime_budget: rupees(cur.lifetime_budget) });
+        if (level === "adset") {
+          const cbo = !!(Number(cur.campaign?.daily_budget) || Number(cur.campaign?.lifetime_budget));
+          return json(200, { name: cur.name, status: cur.effective_status, optimization_goal: cur.optimization_goal, daily_budget: rupees(cur.daily_budget), lifetime_budget: rupees(cur.lifetime_budget),
+            campaign_budget: cbo, campaign: cur.campaign, start_time: cur.start_time ?? null, end_time: cur.end_time ?? null, targeting: cur.targeting ?? {} });
+        }
+        const spec = cur.creative?.object_story_spec ?? {};
+        const link = spec.link_data ?? {}, video = spec.video_data ?? {};
+        const cta = link.call_to_action ?? video.call_to_action ?? {};
+        return json(200, { name: cur.name, status: cur.effective_status, campaign: cur.campaign, adset: cur.adset, creative: {
+          format: video.video_id ? "video" : link.child_attachments ? "carousel" : "image",
+          message: link.message ?? video.message ?? "", headline: link.name ?? video.title ?? "", description: link.description ?? video.link_description ?? "",
+          cta: cta.type ?? "SIGN_UP", form_id: cta.value?.lead_gen_form_id ?? "", image_hash: link.image_hash ?? "", video_id: video.video_id ?? "",
+          thumbnail_url: cur.creative?.thumbnail_url ?? cur.creative?.image_url ?? video.image_url ?? "",
+          cards: (link.child_attachments ?? []).map((c: any) => ({ image_hash: c.image_hash, headline: c.name, description: c.description })),
+        } });
+      }
+
+      // edit: only the values that were sent are changed.
+      const update: Record<string, unknown> = {};
+      const name = str(input?.name, 200);
+      if (name && name !== cur.name) update.name = name;
+      const changed: string[] = [];
+      if (level === "campaign") {
+        const b = int(input?.daily_budget);
+        if (b) {
+          if (!Number(cur.daily_budget)) throw new FbError("This campaign has no daily campaign budget; change the budget on its ad sets");
+          if (b < 100) throw new FbError("Daily budget must be at least ₹100");
+          if (b * 100 !== Number(cur.daily_budget)) update.daily_budget = b * 100;
+        }
+      } else if (level === "adset") {
+        const b = int(input?.daily_budget);
+        if (b) {
+          if (!Number(cur.daily_budget)) throw new FbError("This ad set uses the campaign budget; change the budget on the campaign");
+          if (b < 100) throw new FbError("Daily budget must be at least ₹100");
+          if (b * 100 !== Number(cur.daily_budget)) update.daily_budget = b * 100;
+        }
+        if (input?.start_time !== undefined) { const d = input.start_time ? new Date(input.start_time) : null; if (d && !isNaN(+d)) update.start_time = d.toISOString(); }
+        if (input?.end_time !== undefined) { const d = input.end_time ? new Date(input.end_time) : null; update.end_time = d && !isNaN(+d) ? d.toISOString() : 0; }
+        if (input?.targeting) {
+          // Start from the ad set's own targeting so settings this form does not show (pins, exclusions,
+          // languages, placements...) are kept; replace only what the form edits.
+          const t = { ...(cur.targeting ?? {}) };
+          const next = buildTargeting(input.targeting);
+          const geo = { ...(t.geo_locations ?? {}) };
+          for (const k of ["cities", "regions", "countries"]) { if (next.geo_locations[k]) geo[k] = next.geo_locations[k]; else delete geo[k]; }
+          if (input.targeting.keep_pins === false) delete geo.custom_locations;
+          if (input.targeting.countries?.length === 0 && geo.countries?.[0] === "IN" && (geo.cities || geo.regions || geo.custom_locations)) delete geo.countries;
+          if (!geo.cities && !geo.regions && !geo.countries && !geo.custom_locations) throw new FbError("Add at least one location");
+          t.geo_locations = geo;
+          t.age_min = next.age_min; t.age_max = next.age_max;
+          if (next.genders) t.genders = next.genders; else delete t.genders;
+          if (next.flexible_spec) t.flexible_spec = next.flexible_spec; else delete t.flexible_spec;
+          t.targeting_automation = { ...(t.targeting_automation ?? {}), advantage_audience: next.targeting_automation.advantage_audience };
+          delete t.age_range;
+          update.targeting = t;
+        }
+      } else if (input?.creative) {
+        // A creative cannot be changed in place: a new one is made and the ad is pointed at it (Facebook reviews the ad again).
+        const cr = await graph(`${account}/adcreatives`, "POST", buildCreative(input.creative, pageId));
+        update.creative = { creative_id: cr.id };
+        changed.push("creative");
+      }
+      if (!Object.keys(update).length) return json(200, { ok: true, unchanged: true });
+      for (const k of Object.keys(update)) if (k !== "creative") changed.push(k);
+      try {
+        await graph(id, "POST", update);
+      } catch (e) {
+        await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `${level}: ${cur.name}`, action: `edit_${level}`, by_email: email, ok: false, error: (e instanceof Error ? e.message : "error").slice(0, 500) });
+        throw e;
+      }
+      if (level === "ad" && update.name) await db.from("fb_ads").update({ name: update.name }).eq("ad_id", id);
+      if (level === "adset" && update.name) await db.from("fb_ads").update({ adset_name: update.name }).eq("adset_id", id);
+      if (level === "campaign" && update.name) await db.from("fb_ads").update({ campaign_name: update.name }).eq("campaign_id", id);
+      await db.from("fb_ad_actions").insert({ ad_id: id, ad_name: `${level}: ${update.name ?? cur.name}`, action: `edit_${level}`, by_email: email, ok: true, status_after: changed.join(", ") });
+      return json(200, { ok: true, changed });
     }
 
     if (action === "create") {
