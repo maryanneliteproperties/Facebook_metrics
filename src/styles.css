@@ -295,3 +295,20 @@ tbody tr:hover { background: #fbfaf6; }
 .create-right .tree .tree-meta { padding-left: 34px; }
 .create-right .tree tr.lvl-adset .tree-meta, .create-right .tree tr.lvl-ad .tree-meta { padding-left: 0; }
 .create-right .tree th.num, .create-right .tree td.num { padding-right: 12px; }
+
+/* Tree v3: fixed columns (no sideways scroll), name text aligned after the toggle. */
+.tree { table-layout: fixed; width: 100%; }
+.tree .tree-row { display: flex; align-items: flex-start; gap: 6px; }
+.tree .tree-row .tree-toggle { flex: 0 0 auto; margin-right: 0; }
+.tree .tree-body { min-width: 0; flex: 1; }
+.tree .tree-title { line-height: 28px; overflow-wrap: anywhere; }
+.tree .tree-meta, .create-right .tree .tree-meta, .create-right .tree tr.lvl-adset .tree-meta, .create-right .tree tr.lvl-ad .tree-meta { padding-left: 0; margin-top: 0; line-height: 1.75; }
+.tree tr.lvl-adset .tree-title, .tree tr.lvl-ad .tree-title { line-height: 22px; }
+.tree td.act-col { width: auto; }
+.tree th.num, .tree td.num, .create-right .tree th.num, .create-right .tree td.num { width: auto; padding-right: 10px; white-space: normal; }
+.tree td.act-col .btn { margin-left: 2px; }
+.tree .tree-title { display: flex; align-items: baseline; gap: 6px; line-height: 1.45; padding-top: 4px; }
+.tree tr.lvl-adset .tree-title, .tree tr.lvl-ad .tree-title { line-height: 1.45; padding-top: 0; }
+.tree .tree-title .lvl-tag { flex: 0 0 auto; line-height: 16px; margin-right: 0; }
+.tree .tree-title > a, .tree .tree-title > span:not(.lvl-tag) { min-width: 0; }
+.tree .tree-meta { margin-top: 2px; }

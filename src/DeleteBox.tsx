@@ -108,15 +108,14 @@ export const EditIcon = () => (
   </svg>
 );
 
-const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // Second and third line under a name: what it holds, then status and created date.
 function Meta({ inside, status, created }: { inside?: React.ReactNode; status: string; created?: string | null }) {
   return (
     <div className="tree-meta">
-      {inside != null && <><span className="nw">{inside}</span><span className="tree-sep">·</span></>}
-      <span className="nw">Status: {statusPill(status)}</span><span className="tree-sep">·</span>
-      <span className="nw">Created: {fmtDate(created)}</span>
+      {inside != null && <div>{inside}</div>}
+      <div><span className="nw">Status: {statusPill(status)}</span><span className="tree-sep">·</span><span className="nw">Created: {fmtDate(created)}</span></div>
     </div>
   );
 }
@@ -197,6 +196,7 @@ export function CampaignManager() {
       {list && (
         <div className="table-wrap">
           <table className="tree">
+            <colgroup><col /><col style={{ width: 96 }} /><col style={{ width: 168 }} /></colgroup>
             <thead><tr><th>Name</th><th className="num">Budget/Day</th><th className="act-col">Action</th></tr></thead>
             <tbody>
               {rows.map((c) => {
@@ -204,9 +204,13 @@ export function CampaignManager() {
                 return [
                   <tr key={c.id} className="lvl-campaign">
                     <td className="name" style={{ whiteSpace: "normal" }}>
-                      <button className="tree-toggle" onClick={() => toggle(c.id)} aria-label={t ? "Collapse" : "Expand"}>{t ? "▾" : "▸"}</button>
-                      <span className="lvl-tag">Campaign</span> <a onClick={() => toggle(c.id)}>{c.name}</a>
-                      <Meta inside={<>{plural(c.adsets, "ad set")} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : plural(c.ads, "ad")}{c.active_ads ? ` (${c.active_ads} on)` : ""}</>} status={c.status} created={c.created} />
+                      <div className="tree-row">
+                        <button className="tree-toggle" onClick={() => toggle(c.id)} aria-label={t ? "Collapse" : "Expand"}>{t ? "▾" : "▸"}</button>
+                        <div className="tree-body">
+                          <div className="tree-title"><span className="lvl-tag">Campaign</span><a onClick={() => toggle(c.id)}>{c.name}</a></div>
+                          <Meta inside={<>{plural(c.adsets, "ad set")} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : plural(c.ads, "ad")}{c.active_ads ? ` (${c.active_ads} on)` : ""}</>} status={c.status} created={c.created} />
+                        </div>
+                      </div>
                     </td>
                     <td className="num">{c.daily_budget != null ? `₹${c.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
                     <td className="act-col"><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Ad set</button> <button className="btn small icon-btn" title="Edit campaign" onClick={() => setEditing({ level: "campaign", id: c.id, campaignId: c.id })}><EditIcon /></button> <button className="btn small icon-btn del-btn" title="Delete campaign" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
@@ -217,7 +221,8 @@ export function CampaignManager() {
                   Array.isArray(t) && !t.length && <tr key={c.id + "-0"}><td colSpan={3} className="muted tree-indent1">No ad sets (empty campaign).</td></tr>,
                   ...(Array.isArray(t) ? t.flatMap((s) => [
                     <tr key={s.id} className="lvl-adset">
-                      <td className="name tree-indent1" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad set</span> {s.name}
+                      <td className="name tree-indent1" style={{ whiteSpace: "normal" }}>
+                        <div className="tree-title"><span className="lvl-tag">Ad set</span><span>{s.name}</span></div>
                         <Meta inside={s.ads.length === 0 ? <span className="bad-text">0 ads</span> : plural(s.ads.length, "ad")} status={s.status} created={s.created} />
                       </td>
                       <td className="num">{s.daily_budget != null ? `₹${s.daily_budget.toLocaleString("en-IN")}` : <span className="muted small">Campaign budget</span>}</td>
@@ -226,7 +231,8 @@ export function CampaignManager() {
                     </tr>,
                     ...s.ads.map((a) => (
                       <tr key={a.id} className="lvl-ad">
-                        <td className="name tree-indent2" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad</span> {a.name}
+                        <td className="name tree-indent2" style={{ whiteSpace: "normal" }}>
+                          <div className="tree-title"><span className="lvl-tag">Ad</span><span>{a.name}</span></div>
                           <Meta status={a.status} created={a.created} />
                         </td>
                         <td className="num"></td>
