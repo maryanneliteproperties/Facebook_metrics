@@ -258,3 +258,10 @@ tbody tr:hover { background: #fbfaf6; }
 .modal.wide-modal { width: min(820px, 100%); max-height: 92vh; overflow-y: auto; }
 .pin-box { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
 .warn-text { color: #8a6400; }
+.tree .tree-meta { margin-top: 4px; font-size: 12.5px; color: var(--grey); line-height: 1.7; padding-left: 34px; }
+.tree tr.lvl-adset .tree-meta, .tree tr.lvl-ad .tree-meta { padding-left: 0; }
+.tree .tree-meta .pill { font-size: 11px; }
+.tree .tree-sep { margin: 0 6px; color: var(--line); }
+.tree td { vertical-align: top; padding-top: 10px; padding-bottom: 10px; }
+.tree th.act-col, .tree td.act-col { text-align: right; white-space: nowrap; width: 1%; }
+.tree th.num, .tree td.num { text-align: right; white-space: nowrap; width: 1%; padding-right: 24px; }

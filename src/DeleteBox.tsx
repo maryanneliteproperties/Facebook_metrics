@@ -87,8 +87,8 @@ export default function DeleteBox({ adId, adName, onClose, onDone }: {
 }
 
 type Camp = { id: string; name: string; status: string; created: string; daily_budget: number | null; adsets: number; ads: number; active_ads: number };
-type TreeAd = { id: string; name: string; status: string };
-type TreeSet = { id: string; name: string; status: string; daily_budget: number | null; ads: TreeAd[] };
+type TreeAd = { id: string; name: string; status: string; created?: string | null };
+type TreeSet = { id: string; name: string; status: string; daily_budget: number | null; created?: string | null; ads: TreeAd[] };
 type Target = { level: "campaign" | "adset" | "ad"; id: string; name: string; campaignId: string; note: string; running: boolean };
 
 const statusPill = (st: string) => (
@@ -96,6 +96,18 @@ const statusPill = (st: string) => (
     {st === "ACTIVE" ? "On" : st === "PAUSED" ? "Off" : st.toLowerCase().replace(/_/g, " ")}
   </span>
 );
+const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// Second and third line under a name: what it holds, then status and created date.
+function Meta({ inside, status, created }: { inside?: React.ReactNode; status: string; created?: string | null }) {
+  return (
+    <div className="tree-meta">
+      {inside != null && <div>{inside}</div>}
+      <div>Status: {statusPill(status)} <span className="tree-sep">·</span> Created: {fmtDate(created)}</div>
+    </div>
+  );
+}
+
 const levelName = { campaign: "Campaign", adset: "Ad set", ad: "Ad" } as const;
 
 // All campaigns of the ad account (not deleted / archived) as a tree: campaign → ad sets → ads.
@@ -172,7 +184,7 @@ export function CampaignManager() {
       {list && (
         <div className="table-wrap">
           <table className="tree">
-            <thead><tr><th>Name</th><th>Status</th><th>Budget/day</th><th>Inside</th><th>Created</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th className="num">Budget/Day</th><th className="act-col">Action</th></tr></thead>
             <tbody>
               {rows.map((c) => {
                 const t = open[c.id];
@@ -181,40 +193,38 @@ export function CampaignManager() {
                     <td className="name" style={{ whiteSpace: "normal" }}>
                       <button className="tree-toggle" onClick={() => toggle(c.id)} aria-label={t ? "Collapse" : "Expand"}>{t ? "▾" : "▸"}</button>
                       <span className="lvl-tag">Campaign</span> <a onClick={() => toggle(c.id)}>{c.name}</a>
+                      <Meta inside={<>{plural(c.adsets, "ad set")} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : plural(c.ads, "ad")}{c.active_ads ? ` (${c.active_ads} on)` : ""}</>} status={c.status} created={c.created} />
                     </td>
-                    <td>{statusPill(c.status)}</td>
-                    <td>{c.daily_budget != null ? `₹${c.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
-                    <td>{c.adsets} ad set{c.adsets === 1 ? "" : "s"} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : `${c.ads} ad${c.ads === 1 ? "" : "s"}`}</td>
-                    <td>{new Date(c.created).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
-                    <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Add ad set</button> <button className="btn small" title="Edit campaign" onClick={() => setEditing({ level: "campaign", id: c.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
+                    <td className="num">{c.daily_budget != null ? `₹${c.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
+                    <td className="act-col"><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Add ad set</button> <button className="btn small" title="Edit campaign" onClick={() => setEditing({ level: "campaign", id: c.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
                       note: `The campaign and its ${c.adsets} ad set${c.adsets === 1 ? "" : "s"} and ${c.ads} ad${c.ads === 1 ? "" : "s"} will all be deleted.` })}>🗑</button></td>
                   </tr>,
-                  t === "loading" && <tr key={c.id + "-l"}><td colSpan={6} className="muted tree-indent1">Loading…</td></tr>,
-                  typeof t === "string" && t !== "loading" && <tr key={c.id + "-e"}><td colSpan={6} className="bad-text tree-indent1">{t}</td></tr>,
-                  Array.isArray(t) && !t.length && <tr key={c.id + "-0"}><td colSpan={6} className="muted tree-indent1">No ad sets (empty campaign).</td></tr>,
+                  t === "loading" && <tr key={c.id + "-l"}><td colSpan={3} className="muted tree-indent1">Loading…</td></tr>,
+                  typeof t === "string" && t !== "loading" && <tr key={c.id + "-e"}><td colSpan={3} className="bad-text tree-indent1">{t}</td></tr>,
+                  Array.isArray(t) && !t.length && <tr key={c.id + "-0"}><td colSpan={3} className="muted tree-indent1">No ad sets (empty campaign).</td></tr>,
                   ...(Array.isArray(t) ? t.flatMap((s) => [
                     <tr key={s.id} className="lvl-adset">
-                      <td className="name tree-indent1" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad set</span> {s.name}</td>
-                      <td>{statusPill(s.status)}</td>
-                      <td>{s.daily_budget != null ? `₹${s.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
-                      <td>{s.ads.length === 0 ? <span className="bad-text">0 ads</span> : `${s.ads.length} ad${s.ads.length === 1 ? "" : "s"}`}</td>
-                      <td></td>
-                      <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad to this ad set" onClick={() => setAdding({ adsetId: s.id, adsetName: s.name, campaignId: c.id, campaignName: c.name })}>＋ Add ad</button> <button className="btn small" title="Edit ad set" onClick={() => setEditing({ level: "adset", id: s.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
+                      <td className="name tree-indent1" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad set</span> {s.name}
+                        <Meta inside={s.ads.length === 0 ? <span className="bad-text">0 ads</span> : plural(s.ads.length, "ad")} status={s.status} created={s.created} />
+                      </td>
+                      <td className="num">{s.daily_budget != null ? `₹${s.daily_budget.toLocaleString("en-IN")}` : <span className="muted small">Campaign budget</span>}</td>
+                      <td className="act-col"><button className="btn small" title="Add a new ad to this ad set" onClick={() => setAdding({ adsetId: s.id, adsetName: s.name, campaignId: c.id, campaignName: c.name })}>＋ Add ad</button> <button className="btn small" title="Edit ad set" onClick={() => setEditing({ level: "adset", id: s.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
                         note: `The ad set and its ${s.ads.length} ad${s.ads.length === 1 ? "" : "s"} will be deleted. The campaign stays.` })}>🗑</button></td>
                     </tr>,
                     ...s.ads.map((a) => (
                       <tr key={a.id} className="lvl-ad">
-                        <td className="name tree-indent2" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad</span> {a.name}</td>
-                        <td>{statusPill(a.status)}</td>
-                        <td></td><td></td><td></td>
-                        <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Edit ad" onClick={() => setEditing({ level: "ad", id: a.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad delete" onClick={() => ask({ level: "ad", id: a.id, name: a.name, campaignId: c.id, running: a.status === "ACTIVE",
+                        <td className="name tree-indent2" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad</span> {a.name}
+                          <Meta status={a.status} created={a.created} />
+                        </td>
+                        <td className="num"></td>
+                        <td className="act-col"><button className="btn small" title="Edit ad" onClick={() => setEditing({ level: "ad", id: a.id, campaignId: c.id })}>✏️</button> <button className="btn small act del" title="Ad delete" onClick={() => ask({ level: "ad", id: a.id, name: a.name, campaignId: c.id, running: a.status === "ACTIVE",
                           note: "Only this ad will be deleted. The ad set and campaign stay." })}>🗑</button></td>
                       </tr>
                     )),
                   ]) : []),
                 ];
               })}
-              {!rows.length && <tr><td colSpan={6} className="muted">{emptyOnly ? "No empty campaigns 👍" : "No campaigns."}</td></tr>}
+              {!rows.length && <tr><td colSpan={3} className="muted">{emptyOnly ? "No empty campaigns 👍" : "No campaigns."}</td></tr>}
             </tbody>
           </table>
         </div>

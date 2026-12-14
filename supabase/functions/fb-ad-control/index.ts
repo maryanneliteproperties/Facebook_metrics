@@ -92,12 +92,12 @@ Deno.serve(async (request) => {
         if (String(c.account_id) !== String(state.ad_account_id)) return json(404, { error: "Campaign not found in this ad account" });
         const notGone = JSON.stringify([{ field: "effective_status", operator: "NOT_IN", value: ["DELETED", "ARCHIVED"] }]);
         const [sets, ads] = await Promise.all([
-          graph(`${id}/adsets`, "GET", { fields: "id,name,effective_status,daily_budget", filtering: notGone, limit: "200" }),
-          graph(`${id}/ads`, "GET", { fields: "id,name,effective_status,adset_id", filtering: notGone, limit: "500" }),
+          graph(`${id}/adsets`, "GET", { fields: "id,name,effective_status,daily_budget,created_time", filtering: notGone, limit: "200" }),
+          graph(`${id}/ads`, "GET", { fields: "id,name,effective_status,adset_id,created_time", filtering: notGone, limit: "500" }),
         ]);
         const adsets = (sets.data ?? []).map((a: any) => ({
-          id: a.id, name: a.name, status: a.effective_status, daily_budget: a.daily_budget ? Number(a.daily_budget) / 100 : null,
-          ads: (ads.data ?? []).filter((x: any) => x.adset_id === a.id).map((x: any) => ({ id: x.id, name: x.name, status: x.effective_status })),
+          id: a.id, name: a.name, status: a.effective_status, daily_budget: a.daily_budget ? Number(a.daily_budget) / 100 : null, created: a.created_time ?? null,
+          ads: (ads.data ?? []).filter((x: any) => x.adset_id === a.id).map((x: any) => ({ id: x.id, name: x.name, status: x.effective_status, created: x.created_time ?? null })),
         }));
         return json(200, { adsets });
       }
