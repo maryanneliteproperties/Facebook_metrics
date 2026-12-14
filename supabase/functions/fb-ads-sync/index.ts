@@ -17,24 +17,53 @@ const cors = {
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: cors });
 
 // Error text comes from Meta's error fields only, so tokens never reach the logs.
+class GraphError extends Error {
+  constructor(message: string, public code: number) { super(message); }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Codes 1 / 2 are Meta's "unknown" / "temporarily unavailable" (often a request too heavy to answer),
+// 4 / 17 / 80000+ are rate limits: these are retried with a pause.
+const transient = (code: number) => code === 1 || code === 2 || code === 4 || code === 17 || code >= 80000;
+
 async function graph(path: string, params: Record<string, string>, auth = token()) {
   const url = path.startsWith("https://") ? new URL(path) : new URL(`https://graph.facebook.com/${version()}/${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(30000) })
-    .catch(() => { throw Error("Facebook not reachable"); });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(`Facebook error ${body?.error?.code ?? response.status}: ${String(body?.error?.message ?? "").slice(0, 300)}`);
-  return body;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(60000) })
+      .catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    if (response?.ok) return body;
+    const code = response ? Number(body?.error?.code ?? response.status) : 0;
+    const err = new GraphError(response ? `Facebook error ${code}: ${String(body?.error?.message ?? "").slice(0, 300)}` : "Facebook not reachable", code);
+    if (attempt < 2 && (!response || transient(code))) { await sleep(3000 * (attempt + 1)); continue; }
+    throw err;
+  }
 }
+// Reads every page. If Facebook keeps failing on a page, the page size is halved (down to 25) and retried.
 async function all(path: string, params: Record<string, string>) {
   const rows: any[] = [];
-  for (let after = "", page = 0; page < 200; page++) {
-    const body = await graph(path, after ? { ...params, after } : params);
+  let limit = Number(params.limit ?? 100);
+  for (let after = "", page = 0; page < 400; page++) {
+    let body: any;
+    for (;;) {
+      try {
+        body = await graph(path, { ...params, limit: String(limit), ...(after ? { after } : {}) });
+        break;
+      } catch (e) {
+        if (e instanceof GraphError && (e.code === 1 || e.code === 2) && limit > 25) { limit = Math.max(25, Math.floor(limit / 2)); continue; }
+        throw e;
+      }
+    }
     rows.push(...(body.data ?? []));
     after = body.paging?.next ? body.paging.cursors?.after ?? "" : "";
     if (!after) return rows;
   }
   throw Error("Too many pages from Facebook");
+}
+
+// Names which part of the sync failed, so the dashboard error says where.
+async function stage<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) { throw Error(`${name}: ${e instanceof Error ? e.message : String(e)}`); }
 }
 
 const num = (v: unknown) => (v == null || v === "" ? 0 : Number(v) || 0);
@@ -86,10 +115,10 @@ Deno.serve(async (request) => {
 
   try {
     // 1. Ad details (name, status, campaign, ad set, thumbnail).
-    const ads = await all(`${account}/ads`, {
+    const ads = await stage("Ad list", () => all(`${account}/ads`, {
       fields: "id,name,status,effective_status,created_time,campaign{id,name,objective,status},adset{id,name,status},creative{thumbnail_url}",
-      limit: "200",
-    });
+      limit: "100",
+    }));
     const adRows = ads.map((a) => ({
       ad_id: a.id, name: a.name, status: a.status, effective_status: a.effective_status,
       campaign_id: a.campaign?.id ?? null, campaign_name: a.campaign?.name ?? null, objective: a.campaign?.objective ?? null,
@@ -105,13 +134,13 @@ Deno.serve(async (request) => {
     let saved = 0;
     for (let from = new Date(since); from <= until; from = new Date(from.getTime() + 30 * 86400000)) {
       const to = new Date(Math.min(from.getTime() + 29 * 86400000, until.getTime()));
-      const rows = await all(`${account}/insights`, {
+      const rows = await stage(`Daily metrics ${isoDay(from)}..${isoDay(to)}`, () => all(`${account}/insights`, {
         level: "ad",
         time_increment: "1",
         time_range: JSON.stringify({ since: isoDay(from), until: isoDay(to) }),
         fields: "ad_id,ad_name,campaign_id,campaign_name,adset_id,adset_name,date_start,spend,impressions,reach,clicks,inline_link_clicks,actions,video_thruplay_watched_actions",
         limit: "500",
-      });
+      }));
       const out = rows.map((r) => ({
         ad_id: r.ad_id, date: r.date_start, ad_name: r.ad_name, campaign_id: r.campaign_id, campaign_name: r.campaign_name,
         adset_id: r.adset_id, adset_name: r.adset_name,
@@ -134,7 +163,7 @@ Deno.serve(async (request) => {
 
     // 3. True reach and frequency per ad over the last 7 and 30 days (daily reach cannot be summed).
     for (const [preset, reachCol, freqCol] of [["last_7d", "reach_7d", "frequency_7d"], ["last_30d", "reach_30d", "frequency_30d"]] as const) {
-      const rows = await all(`${account}/insights`, { level: "ad", date_preset: preset, fields: "ad_id,reach,frequency", limit: "500" });
+      const rows = await stage(`Reach ${preset}`, () => all(`${account}/insights`, { level: "ad", date_preset: preset, fields: "ad_id,reach,frequency", limit: "500" }));
       const seen = new Set(rows.map((r) => r.ad_id));
       for (const r of rows) {
         const { error } = await db.from("fb_ads").update({ [reachCol]: num(r.reach), [freqCol]: num(r.frequency) }).eq("ad_id", r.ad_id);
