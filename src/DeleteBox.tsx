@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { AddAdModal } from "./CreateAd";
 
 type Level = "ad" | "adset" | "campaign";
 type Info = {
@@ -110,6 +111,7 @@ export function CampaignManager() {
   const [busy, setBusy] = useState(false);
   const [delError, setDelError] = useState("");
   const [msg, setMsg] = useState("");
+  const [adding, setAdding] = useState<{ adsetId: string; adsetName: string; campaignId: string; campaignName: string } | null>(null);
 
   function load() {
     setList(null); setError(""); setOpen({});
@@ -195,7 +197,7 @@ export function CampaignManager() {
                       <td>{s.daily_budget != null ? `₹${s.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
                       <td>{s.ads.length === 0 ? <span className="bad-text">0 ads</span> : `${s.ads.length} ad${s.ads.length === 1 ? "" : "s"}`}</td>
                       <td></td>
-                      <td><button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
+                      <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad to this ad set" onClick={() => setAdding({ adsetId: s.id, adsetName: s.name, campaignId: c.id, campaignName: c.name })}>＋ Add ad</button> <button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
                         note: `The ad set and its ${s.ads.length} ad${s.ads.length === 1 ? "" : "s"} will be deleted. The campaign stays.` })}>🗑</button></td>
                     </tr>,
                     ...s.ads.map((a) => (
@@ -216,6 +218,11 @@ export function CampaignManager() {
         </div>
       )}
 
+      {adding && (
+        <AddAdModal adsetId={adding.adsetId} adsetName={adding.adsetName} campaignName={adding.campaignName}
+          onClose={() => { const id = adding.campaignId; setAdding(null); loadTree(id); }}
+          onChanged={() => { call<{ campaigns: Camp[] }>({ action: "campaigns" }).then((r) => setList(r.campaigns)).catch(() => {}); }} />
+      )}
       {del && (
         <div className="modal-bg" onClick={busy ? undefined : () => setDel(null)}>
           <div className="modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">

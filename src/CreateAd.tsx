@@ -40,6 +40,58 @@ const toBase64 = (file: File) => new Promise<string>((res, rej) => { const r = n
 const istNowLocal = () => { const d = new Date(Date.now() + 5.5 * 3600000 + 15 * 60000); return d.toISOString().slice(0, 16); };
 const localToIso = (v: string) => (v ? new Date(v + ":00+05:30").toISOString() : undefined);
 
+// ---------- add an ad to an existing ad set ----------
+export function AddAdModal({ adsetId, adsetName, campaignName, onClose, onChanged }: {
+  adsetId: string; adsetName: string; campaignName: string; onClose: () => void; onChanged: () => void;
+}) {
+  const [forms, setForms] = useState<Form[] | null>(null);
+  const [creative, setCreative] = useState<Creative>(emptyCreative());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [built, setBuilt] = useState<Built | null>(null);
+
+  useEffect(() => {
+    builder<Options>("options").then((o) => setForms(o.forms)).catch((e) => setError(e.message));
+  }, []);
+
+  const ok = !!creative.form_id && (creative.format === "image" ? !!creative.image_hash : creative.format === "video" ? !!creative.video_id && !!creative.thumbnail_url : creative.cards.filter((c) => c.image_hash).length >= 2);
+
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      const r = await builder<Built>("add_ad", { adset_id: adsetId, ad: creative });
+      setBuilt(r); onChanged();
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
+      <div className="modal card wide-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="camp-head">
+          <h3>＋ Add ad to this ad set</h3>
+          <button className="btn small" onClick={onClose} disabled={busy}>✕</button>
+        </div>
+        <div className="muted small"><span className="lvl-tag">Campaign</span> {campaignName} &nbsp; <span className="lvl-tag">Ad set</span> <b>{adsetName}</b></div>
+        {built ? (
+          <Result built={built} onDone={onClose} onChanged={onChanged} />
+        ) : (
+          <>
+            <p className="muted small">The ad uses this ad set's audience, budget and schedule. It is created <b>paused</b>; preview it, then Go live.</p>
+            {!forms && !error && <div className="muted">Loading lead forms…</div>}
+            {forms && <CreativeEditor value={creative} onChange={setCreative} forms={forms} />}
+            {error && <div className="error">{error}</div>}
+            <div className="modal-btns">
+              <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="btn primary" onClick={submit} disabled={busy || !ok}>{busy ? "Creating on Facebook…" : "Create ad (paused)"}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------- main ----------
 export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onChanged: () => void }) {
   const [opts, setOpts] = useState<Options | null>(null);
@@ -628,7 +680,7 @@ export function BuildHistory() {
               return (
                 <tr key={r.id}>
                   <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind}</td>
+                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind === "add_ad" ? "New ad in ad set" : r.kind}</td>
                   <td>{r.by_email}</td>
                   <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
                     {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
