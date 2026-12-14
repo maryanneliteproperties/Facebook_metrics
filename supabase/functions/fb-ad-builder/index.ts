@@ -11,6 +11,7 @@
 //   duplicate {ad_id, level: "ad" | "adset", name?, daily_budget?, creative?}
 //   create {campaign: {name, daily_budget, housing?}, adset: {name, start_time?, end_time?, targeting}, ad}
 //   add_ad {adset_id, ad}        new ad (paused) inside an existing ad set
+//   add_adset {campaign_id, adset, ad}  new ad set + first ad (paused) inside an existing campaign
 //   preview {ad_id}              -> {html}
 // validate_only: true on create asks Facebook to check every step without creating anything.
 // The cron run key may call only read actions and validate_only creates (used for testing).
@@ -114,7 +115,7 @@ Deno.serve(async (request) => {
   const { data: state } = await db.from("fb_metrics_state").select("ad_account_id,run_key,page_id").maybeSingle();
   if (!state) return json(500, { error: "fb_metrics_state missing" });
   let email: string | undefined;
-  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details"].includes(action) || (["create", "duplicate", "add_ad"].includes(action) && validateOnly);
+  const readOnly = ["options", "geo_search", "interest_search", "preview", "ad_details"].includes(action) || (["create", "duplicate", "add_ad", "add_adset"].includes(action) && validateOnly);
   if (readOnly && request.headers.get("x-run-key") === state.run_key) email = "system-check";
   if (!email) {
     const jwt = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -308,6 +309,45 @@ Deno.serve(async (request) => {
       return json(200, { ad_id: String(ad.id), adset_id: adsetId, campaign_id: String(set.campaign_id) });
     }
 
+    if (action === "add_adset") {
+      // A new ad set (Leads, instant form) with its first ad inside an existing campaign. Both PAUSED.
+      const campaignId = String(input?.campaign_id ?? "");
+      if (!/^\d+$/.test(campaignId)) return json(400, { error: "Bad campaign id" });
+      const camp = await graph(campaignId, "GET", { fields: "account_id,objective,daily_budget,lifetime_budget,name" });
+      if (String(camp.account_id) !== String(state.ad_account_id)) return json(404, { error: "Campaign not found in this ad account" });
+      if (!["OUTCOME_LEADS", "LEAD_GENERATION"].includes(camp.objective)) throw new FbError(`This campaign's objective is ${camp.objective}; lead-form ad sets need a Leads campaign`, "adset");
+      const s = input?.adset ?? {};
+      const cbo = !!(Number(camp.daily_budget) || Number(camp.lifetime_budget));
+      const setBudget = int(s?.daily_budget);
+      if (!cbo && setBudget < 100) throw new FbError("Ad set daily budget must be at least ₹100", "adset");
+      const spec = buildCreative(input?.ad, pageId);
+      const start = s?.start_time ? new Date(s.start_time) : null;
+      const end = s?.end_time ? new Date(s.end_time) : null;
+      const step = async <T,>(name: string, fn: () => Promise<T>) => { try { return await fn(); } catch (e) { throw new FbError(e instanceof Error ? e.message : String(e), name); } };
+      const set = await step("adset", () => graph(`${account}/adsets`, "POST", {
+        name: str(s?.name, 200) || `${camp.name} - ad set`, campaign_id: campaignId, status: "PAUSED",
+        billing_event: "IMPRESSIONS", optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", promoted_object: { page_id: pageId },
+        daily_budget: cbo ? undefined : setBudget * 100, bid_strategy: cbo ? undefined : "LOWEST_COST_WITHOUT_CAP",
+        start_time: start && !isNaN(+start) ? start.toISOString() : undefined, end_time: end && !isNaN(+end) ? end.toISOString() : undefined,
+        targeting: buildTargeting(s?.targeting), ...vo,
+      }));
+      if (validateOnly) {
+        await step("creative", () => graph(`${account}/adcreatives`, "POST", { ...spec, ...vo }));
+        return json(200, { ok: true, validate_only: true });
+      }
+      const adsetId = String(set.id);
+      try {
+        const cr = await step("creative", () => graph(`${account}/adcreatives`, "POST", spec));
+        const ad = await step("ad", () => graph(`${account}/ads`, "POST", { name: str(input?.ad?.name, 200) || spec.name, adset_id: adsetId, creative: { creative_id: cr.id }, status: "PAUSED" }));
+        await db.from("fb_ad_builds").insert({ kind: "add_adset", by_email: email, ad_id: String(ad.id), adset_id: adsetId, campaign_id: campaignId, ok: true });
+        return json(200, { ad_id: String(ad.id), adset_id: adsetId, campaign_id: campaignId });
+      } catch (e) {
+        // Leave nothing half-built: remove the ad set created a moment ago.
+        await graph(adsetId, "POST", { status: "DELETED" }).catch(() => {});
+        throw e;
+      }
+    }
+
     if (action === "create") {
       // Always a new campaign, built like the account's own campaigns: campaign budget (CBO) on the
       // campaign, lead-form optimisation on the ad set. To add an ad to an existing campaign, use duplicate.
@@ -367,7 +407,7 @@ Deno.serve(async (request) => {
     const message = error instanceof Error ? error.message : "Unknown error";
     const stepName = error instanceof FbError ? error.step : undefined;
     console.error("fb-ad-builder failed", action, stepName, message);
-    if (!validateOnly && ["create", "duplicate", "add_ad"].includes(action)) {
+    if (!validateOnly && ["create", "duplicate", "add_ad", "add_adset"].includes(action)) {
       await db.from("fb_ad_builds").insert({ kind: action, by_email: email, ok: false, error: `${stepName ?? ""} ${message}`.trim().slice(0, 500) });
     }
     return json(500, { error: message, step: stepName });

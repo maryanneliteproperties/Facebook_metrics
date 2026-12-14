@@ -92,6 +92,85 @@ export function AddAdModal({ adsetId, adsetName, campaignName, onClose, onChange
   );
 }
 
+// ---------- add an ad set (with its first ad) to an existing campaign ----------
+export function AddAdsetModal({ campaignId, campaignName, campaignBudget, onClose, onChanged }: {
+  campaignId: string; campaignName: string; campaignBudget: number | null; onClose: () => void; onChanged: () => void;
+}) {
+  const [forms, setForms] = useState<Form[] | null>(null);
+  const [step, setStep] = useState(1);
+  const [adset, setAdset] = useState<AdsetForm>(emptyAdset());
+  const [budget, setBudget] = useState("300");
+  const [creative, setCreative] = useState<Creative>(emptyCreative());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [built, setBuilt] = useState<Built | null>(null);
+  const needBudget = campaignBudget == null;
+
+  useEffect(() => {
+    builder<Options>("options").then((o) => setForms(o.forms)).catch((e) => setError(e.message));
+  }, []);
+
+  const ok1 = adsetOk(adset) && (!needBudget || Number(budget) >= 100);
+  const ok2 = !!creative.form_id && (creative.format === "image" ? !!creative.image_hash : creative.format === "video" ? !!creative.video_id && !!creative.thumbnail_url : creative.cards.filter((c) => c.image_hash).length >= 2);
+
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      const r = await builder<Built>("add_adset", {
+        campaign_id: campaignId,
+        adset: { ...adsetPayload(adset, `${campaignName} - ad set`), daily_budget: needBudget ? Number(budget) : undefined },
+        ad: { ...creative, name: creative.name || `${campaignName} - ad` },
+      });
+      setBuilt(r); onChanged();
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
+      <div className="modal card wide-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="camp-head">
+          <h3>＋ Add ad set to this campaign</h3>
+          <button className="btn small" onClick={onClose} disabled={busy}>✕</button>
+        </div>
+        <div className="muted small"><span className="lvl-tag">Campaign</span> <b>{campaignName}</b>{campaignBudget != null ? ` · ₹${campaignBudget.toLocaleString("en-IN")}/day campaign budget` : ""}</div>
+        {built ? (
+          <Result built={built} onDone={onClose} onChanged={onChanged} />
+        ) : (
+          <>
+            <div className="stepper">
+              {["Ad set", "Ad"].map((l, i) => (
+                <button key={l} className={step === i + 1 ? "on" : step > i + 1 ? "done" : ""} onClick={() => (i === 0 || ok1) && setStep(i + 1)}>
+                  <span>{step > i + 1 ? "✓" : i + 1}</span>{l}
+                </button>
+              ))}
+            </div>
+            {step === 1 && (
+              <>
+                <AdsetEditor value={adset} onChange={setAdset} placeholder={`${campaignName} - ad set`} />
+                {needBudget && (
+                  <div className="grid-form" style={{ marginTop: 8 }}>
+                    <label>Ad set daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} />
+                      <small className="muted">This campaign has no campaign budget, so the ad set needs its own.</small></label>
+                  </div>
+                )}
+                <p className="muted small">Optimised for <b>Leads (Instant form)</b>. The ad set and ad are created <b>paused</b>.</p>
+              </>
+            )}
+            {step === 2 && (forms ? <CreativeEditor value={creative} onChange={setCreative} forms={forms} /> : !error && <div className="muted">Loading lead forms…</div>)}
+            {error && <div className="error">{error}</div>}
+            <div className="modal-btns">
+              <button className="btn" onClick={step === 1 ? onClose : () => setStep(1)} disabled={busy}>{step === 1 ? "Cancel" : "← Back"}</button>
+              {step === 1 && <button className="btn primary" disabled={!ok1} onClick={() => setStep(2)}>Next →</button>}
+              {step === 2 && <button className="btn primary" disabled={busy || !ok1 || !ok2} onClick={submit}>{busy ? "Creating on Facebook…" : "Create ad set + ad (paused)"}</button>}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------- main ----------
 export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onChanged: () => void }) {
   const [opts, setOpts] = useState<Options | null>(null);
@@ -260,16 +339,13 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
 function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void }) {
   const [step, setStep] = useState(1);
   const [campaign, setCampaign] = useState({ name: "", daily_budget: "500", housing: false });
-  const [adset, setAdset] = useState({
-    name: "", start: istNowLocal(), end: "", age_min: 25, age_max: 60, gender: "all", advantage: false,
-    cities: [] as Geo[], countries: [] as string[], interests: [] as Interest[],
-  });
+  const [adset, setAdset] = useState<AdsetForm>(emptyAdset());
   const [creative, setCreative] = useState<Creative>(emptyCreative());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const step1ok = campaign.name.trim() && Number(campaign.daily_budget) >= 100;
-  const step2ok = adset.cities.length + adset.countries.length > 0 && adset.age_min <= adset.age_max;
+  const step2ok = adsetOk(adset);
   const step3ok = !!creative.form_id && (creative.format === "image" ? !!creative.image_hash : creative.format === "video" ? !!creative.video_id && !!creative.thumbnail_url : creative.cards.filter((c) => c.image_hash).length >= 2);
 
   async function submit() {
@@ -277,11 +353,7 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
     try {
       const r = await builder<Built>("create", {
         campaign: { name: campaign.name, daily_budget: Number(campaign.daily_budget), housing: campaign.housing, special_countries: adset.countries.length ? adset.countries : ["IN"] },
-        adset: {
-          name: adset.name || `${campaign.name} - ad set`, start_time: localToIso(adset.start), end_time: localToIso(adset.end),
-          targeting: { cities: adset.cities.filter((g) => g.type === "city").map((g) => ({ key: g.key, radius: g.radius ?? 25 })), regions: adset.cities.filter((g) => g.type === "region").map((g) => ({ key: g.key })),
-            countries: adset.countries, age_min: adset.age_min, age_max: adset.age_max, gender: adset.gender, advantage_audience: adset.advantage, interests: adset.interests.map((i) => ({ id: i.id, name: i.name })) },
-        },
+        adset: adsetPayload(adset, `${campaign.name} - ad set`),
         ad: { ...creative, name: creative.name || `${campaign.name} - ad` },
       });
       onBuilt(r);
@@ -312,37 +384,7 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
         </div>
       )}
 
-      {step === 2 && (
-        <div className="grid-form">
-          <label className="span2">Ad set name<input value={adset.name} placeholder={campaign.name ? `${campaign.name} - ad set` : "eg. Madurai 25 km, 25-60"} onChange={(e) => setAdset({ ...adset, name: e.target.value })} /></label>
-          <div className="span2">
-            <div className="lbl">Locations</div>
-            <GeoPicker value={adset.cities} onChange={(cities) => setAdset({ ...adset, cities })} />
-            <div className="chips" style={{ marginTop: 8 }}>
-              <span className="muted small">Full country:</span>
-              {GULF.map(([code, name]) => (
-                <button key={code} className={"chip" + (adset.countries.includes(code) ? " on" : "")}
-                  onClick={() => setAdset({ ...adset, countries: adset.countries.includes(code) ? adset.countries.filter((c) => c !== code) : [...adset.countries, code] })}>{name}</button>
-              ))}
-            </div>
-            <small className="muted">NRI buyers-ku UAE / Saudi / Qatar maadhiri countries select pannunga.</small>
-          </div>
-          <label>Age from<input type="number" min={18} max={65} value={adset.age_min} onChange={(e) => setAdset({ ...adset, age_min: Number(e.target.value) })} /></label>
-          <label>Age to<input type="number" min={18} max={65} value={adset.age_max} onChange={(e) => setAdset({ ...adset, age_max: Number(e.target.value) })} /></label>
-          <label>Gender<select value={adset.gender} onChange={(e) => setAdset({ ...adset, gender: e.target.value })}><option value="all">All</option><option value="male">Men</option><option value="female">Women</option></select></label>
-          <label className="check" style={{ alignSelf: "end" }}>
-            <input type="checkbox" checked={adset.advantage} onChange={(e) => setAdset({ ...adset, advantage: e.target.checked })} />
-            <span>Advantage+ audience <small className="muted">(Facebook audience-a expand pannum)</small></span>
-          </label>
-          <div className="span2">
-            <div className="lbl">Interests (optional)</div>
-            <InterestPicker value={adset.interests} onChange={(interests) => setAdset({ ...adset, interests })} />
-          </div>
-          <label>Start (IST)<input type="datetime-local" value={adset.start} onChange={(e) => setAdset({ ...adset, start: e.target.value })} /></label>
-          <label>End (optional)<input type="datetime-local" value={adset.end} onChange={(e) => setAdset({ ...adset, end: e.target.value })} /></label>
-          <div className="span2 muted small">Placements: Advantage+ (Facebook, Instagram, Messenger — Facebook thaanaa choose pannum).</div>
-        </div>
-      )}
+      {step === 2 && <AdsetEditor value={adset} onChange={setAdset} placeholder={campaign.name ? `${campaign.name} - ad set` : "eg. Madurai 25 km, 25-60"} />}
 
       {step === 3 && <CreativeEditor value={creative} onChange={setCreative} forms={forms} />}
 
@@ -370,6 +412,51 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
         {step === 4 && <button className="btn primary" disabled={busy || !step1ok || !step2ok || !step3ok} onClick={submit}>{busy ? "Facebook la create panrom…" : "＋ Create (paused)"}</button>}
       </div>
     </section>
+  );
+}
+
+// ---------- ad set editor (used by the wizard and by "Add ad set") ----------
+type AdsetForm = { name: string; start: string; end: string; age_min: number; age_max: number; gender: string; advantage: boolean; cities: Geo[]; countries: string[]; interests: Interest[] };
+const emptyAdset = (): AdsetForm => ({ name: "", start: istNowLocal(), end: "", age_min: 25, age_max: 60, gender: "all", advantage: false, cities: [], countries: [], interests: [] });
+const adsetOk = (a: AdsetForm) => a.cities.length + a.countries.length > 0 && a.age_min <= a.age_max;
+const adsetPayload = (a: AdsetForm, fallbackName: string) => ({
+  name: a.name || fallbackName, start_time: localToIso(a.start), end_time: localToIso(a.end),
+  targeting: { cities: a.cities.filter((g) => g.type === "city").map((g) => ({ key: g.key, radius: g.radius ?? 25 })), regions: a.cities.filter((g) => g.type === "region").map((g) => ({ key: g.key })),
+    countries: a.countries, age_min: a.age_min, age_max: a.age_max, gender: a.gender, advantage_audience: a.advantage, interests: a.interests.map((i) => ({ id: i.id, name: i.name })) },
+});
+
+function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onChange: (a: AdsetForm) => void; placeholder: string }) {
+  const set = (p: Partial<AdsetForm>) => onChange({ ...value, ...p });
+  return (
+        <div className="grid-form">
+          <label className="span2">Ad set name<input value={value.name} placeholder={placeholder} onChange={(e) => set({ name: e.target.value })} /></label>
+          <div className="span2">
+            <div className="lbl">Locations</div>
+            <GeoPicker value={value.cities} onChange={(cities) => set({ cities })} />
+            <div className="chips" style={{ marginTop: 8 }}>
+              <span className="muted small">Full country:</span>
+              {GULF.map(([code, name]) => (
+                <button key={code} className={"chip" + (value.countries.includes(code) ? " on" : "")}
+                  onClick={() => set({ countries: value.countries.includes(code) ? value.countries.filter((c) => c !== code) : [...value.countries, code] })}>{name}</button>
+              ))}
+            </div>
+            <small className="muted">NRI buyers-ku UAE / Saudi / Qatar maadhiri countries select pannunga.</small>
+          </div>
+          <label>Age from<input type="number" min={18} max={65} value={value.age_min} onChange={(e) => set({ age_min: Number(e.target.value) })} /></label>
+          <label>Age to<input type="number" min={18} max={65} value={value.age_max} onChange={(e) => set({ age_max: Number(e.target.value) })} /></label>
+          <label>Gender<select value={value.gender} onChange={(e) => set({ gender: e.target.value })}><option value="all">All</option><option value="male">Men</option><option value="female">Women</option></select></label>
+          <label className="check" style={{ alignSelf: "end" }}>
+            <input type="checkbox" checked={value.advantage} onChange={(e) => set({ advantage: e.target.checked })} />
+            <span>Advantage+ audience <small className="muted">(Facebook audience-a expand pannum)</small></span>
+          </label>
+          <div className="span2">
+            <div className="lbl">Interests (optional)</div>
+            <InterestPicker value={value.interests} onChange={(interests) => set({ interests })} />
+          </div>
+          <label>Start (IST)<input type="datetime-local" value={value.start} onChange={(e) => set({ start: e.target.value })} /></label>
+          <label>End (optional)<input type="datetime-local" value={value.end} onChange={(e) => set({ end: e.target.value })} /></label>
+          <div className="span2 muted small">Placements: Advantage+ (Facebook, Instagram, Messenger — Facebook thaanaa choose pannum).</div>
+        </div>
   );
 }
 
@@ -680,7 +767,7 @@ export function BuildHistory() {
               return (
                 <tr key={r.id}>
                   <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind === "add_ad" ? "New ad in ad set" : r.kind}</td>
+                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind === "add_ad" ? "New ad in ad set" : r.kind === "add_adset" ? "New ad set in campaign" : r.kind}</td>
                   <td>{r.by_email}</td>
                   <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
                     {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}

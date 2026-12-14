@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { AddAdModal } from "./CreateAd";
+import { AddAdModal, AddAdsetModal } from "./CreateAd";
 
 type Level = "ad" | "adset" | "campaign";
 type Info = {
@@ -111,6 +111,7 @@ export function CampaignManager() {
   const [busy, setBusy] = useState(false);
   const [delError, setDelError] = useState("");
   const [msg, setMsg] = useState("");
+  const [addingSet, setAddingSet] = useState<Camp | null>(null);
   const [adding, setAdding] = useState<{ adsetId: string; adsetName: string; campaignId: string; campaignName: string } | null>(null);
 
   function load() {
@@ -184,7 +185,7 @@ export function CampaignManager() {
                     <td>{c.daily_budget != null ? `₹${c.daily_budget.toLocaleString("en-IN")}` : "—"}</td>
                     <td>{c.adsets} ad set{c.adsets === 1 ? "" : "s"} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : `${c.ads} ad${c.ads === 1 ? "" : "s"}`}</td>
                     <td>{new Date(c.created).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
-                    <td><button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
+                    <td style={{ whiteSpace: "nowrap" }}><button className="btn small" title="Add a new ad set (with its first ad) to this campaign" onClick={() => setAddingSet(c)}>＋ Add ad set</button> <button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
                       note: `The campaign and its ${c.adsets} ad set${c.adsets === 1 ? "" : "s"} and ${c.ads} ad${c.ads === 1 ? "" : "s"} will all be deleted.` })}>🗑</button></td>
                   </tr>,
                   t === "loading" && <tr key={c.id + "-l"}><td colSpan={6} className="muted tree-indent1">Loading…</td></tr>,
@@ -218,6 +219,11 @@ export function CampaignManager() {
         </div>
       )}
 
+      {addingSet && (
+        <AddAdsetModal campaignId={addingSet.id} campaignName={addingSet.name} campaignBudget={addingSet.daily_budget}
+          onClose={() => { const id = addingSet.id; setAddingSet(null); if (open[id]) loadTree(id); }}
+          onChanged={() => { call<{ campaigns: Camp[] }>({ action: "campaigns" }).then((r) => setList(r.campaigns)).catch(() => {}); }} />
+      )}
       {adding && (
         <AddAdModal adsetId={adding.adsetId} adsetName={adding.adsetName} campaignName={adding.campaignName}
           onClose={() => { const id = adding.campaignId; setAdding(null); loadTree(id); }}
