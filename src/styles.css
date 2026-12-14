@@ -312,3 +312,12 @@ tbody tr:hover { background: #fbfaf6; }
 .tree .tree-title .lvl-tag { flex: 0 0 auto; line-height: 16px; margin-right: 0; }
 .tree .tree-title > a, .tree .tree-title > span:not(.lvl-tag) { min-width: 0; }
 .tree .tree-meta { margin-top: 2px; }
+
+/* Campaign tree header: stays on one line whether or not the list scrolls. */
+.create-right > .card { scrollbar-gutter: stable; }
+.create-right .camp-head { flex-wrap: nowrap; gap: 8px; }
+.create-right .camp-head h3 { white-space: nowrap; flex: 0 0 auto; margin-right: 4px; }
+.create-right .camp-head .camp-search { flex: 1 1 120px; min-width: 90px; width: auto; }
+.create-right .camp-head .check { white-space: nowrap; flex: 0 0 auto; font-size: 13px; }
+.create-right .camp-head .btn { flex: 0 0 auto; }
+.seg.small-seg button { font-size: 12.5px; padding: 5px 10px; }

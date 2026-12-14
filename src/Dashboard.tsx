@@ -10,7 +10,7 @@ import {
   dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, money, pct, saveSettings,
 } from "./metrics";
 
-type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent";
+type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent" | "activity";
 // Date presets in IST. Weeks start on Monday.
 const weekStart = (iso: string) => addDays(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
 const monthStart = (iso: string) => iso.slice(0, 8) + "01";
@@ -250,6 +250,7 @@ export default function Dashboard({ email }: { email: string }) {
           ["alerts", `Alerts${alerts.length ? ` (${alerts.length})` : ""}`],
           ["create", "＋ Create Ad"],
           ["recent", "Recently Created"],
+          ["activity", "Activity Log"],
         ] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
@@ -270,6 +271,7 @@ export default function Dashboard({ email }: { email: string }) {
           {tab === "alerts" && <Alerts alerts={alerts} />}
           {tab === "create" && <CreateAd stats={allStats} onChanged={load} />}
           {tab === "recent" && <BuildHistory />}
+          {tab === "activity" && <RecentActions actions={actions} />}
         </main>
       )}
 
@@ -339,27 +341,57 @@ function ConfirmBox({ ad, action, withParents, setWithParents, busy, onCancel, o
   );
 }
 
+const ACTION_LABEL: Record<string, string> = {
+  pause: "⏸ Pause", resume: "▶ Resume", delete_ad: "Delete ad", delete_adset: "Delete ad set", delete_campaign: "Delete campaign",
+  edit_ad: "Edit ad", edit_adset: "Edit ad set", edit_campaign: "Edit campaign",
+};
+
+// Facebook's error text is long and technical; show what it means, keep the original on hover.
+function friendlyError(e: string | null): string {
+  const t = e ?? "";
+  if (/archived/i.test(t)) return "Not done: this ad had been archived in Ads Manager, and Facebook does not allow pausing / resuming archived ads.";
+  if (/deleted/i.test(t)) return "Not done: this item had already been deleted on Facebook.";
+  if (/permission|\(#200\)|code 200|\b10\b.*permission/i.test(t)) return "Not done: the Facebook token has no permission for this.";
+  if (/temporarily unavailable|unknown error|code 1\b|error 2\b/i.test(t)) return "Not done: Facebook was temporarily unavailable. Try again.";
+  if (/performance goal/i.test(t)) return "Not done: Facebook refused the ad set's goal (old Quality lead ad sets cannot be changed this way).";
+  return t ? `Not done: ${t.replace(/^Facebook error \d+:\s*/, "")}` : "Not done";
+}
+
 function RecentActions({ actions }: { actions: ActionLog[] }) {
-  if (!actions.length) return null;
+  const [filter, setFilter] = useState<"all" | "pause" | "delete" | "edit" | "failed">("all");
+  const rows = actions.filter((a) =>
+    filter === "all" ? true : filter === "failed" ? !a.ok : filter === "pause" ? a.action === "pause" || a.action === "resume" : a.action.startsWith(filter));
   return (
     <section className="card">
-      <h3>Recent pause / resume</h3>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>When</th><th>Ad</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
-          <tbody>
-            {actions.map((a) => (
-              <tr key={a.id}>
-                <td>{new Date(a.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                <td className="name">{a.ad_name}</td>
-                <td>{a.action === "pause" ? "⏸ Pause" : a.include_parents ? "▶ Resume (+ campaign)" : "▶ Resume"}</td>
-                <td>{a.by_email}</td>
-                <td className={a.ok ? "good-text" : "bad-text"}>{a.ok ? (a.status_after ?? "ok").replace(/_/g, " ").toLowerCase() : a.error}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="camp-head">
+        <h3>Activity log</h3>
+        <div className="seg small-seg">
+          {([["all", "All"], ["pause", "Pause / Resume"], ["edit", "Edits"], ["delete", "Deletes"], ["failed", "Failed"]] as const).map(([k, l]) => (
+            <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>
+          ))}
+        </div>
       </div>
+      <p className="muted small" style={{ marginTop: 0 }}>Everything done to ads from this site: pause, resume, edit and delete. Last 200 actions.</p>
+      {!rows.length ? <div className="muted">Nothing here yet.</div> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>When</th><th>Item</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
+            <tbody>
+              {rows.map((a) => (
+                <tr key={a.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{new Date(a.created_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}</td>
+                  <td className="name" style={{ whiteSpace: "normal" }}>{a.ad_name}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{a.action === "resume" && a.include_parents ? "▶ Resume (+ campaign)" : ACTION_LABEL[a.action] ?? a.action}</td>
+                  <td>{a.by_email}</td>
+                  <td className={a.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }} title={a.ok ? undefined : a.error ?? undefined}>
+                    {a.ok ? "✓ " + (a.status_after ?? "done").replace(/_/g, " ").toLowerCase() : friendlyError(a.error)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
@@ -689,7 +721,6 @@ function BestWorst({ stats, settings, actions }: { stats: AdStats[]; settings: S
         settings={settings}
         showVisits
       />
-      <RecentActions actions={actions} />
       <section className="card">
         <h3>Best / Worst eppadi decide pannudhu</h3>
         <ol className="how">

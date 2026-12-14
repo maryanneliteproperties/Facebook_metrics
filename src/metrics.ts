@@ -238,7 +238,7 @@ export function buildAlerts(stats: AdStats[], s: Settings): Alert[] {
 
 // ---------- pause / resume ----------
 export type AdAction = "pause" | "resume";
-export type ActionLog = { id: number; ad_name: string | null; action: AdAction; include_parents: boolean; by_email: string; ok: boolean; error: string | null; status_after: string | null; created_at: string };
+export type ActionLog = { id: number; ad_name: string | null; action: string; include_parents: boolean; by_email: string; ok: boolean; error: string | null; status_after: string | null; created_at: string };
 
 // Which button an ad gets: Pause when it is running, Resume when it (or its campaign / ad set) is paused.
 export function availableAction(ad: AdStats): AdAction | null {
@@ -258,7 +258,7 @@ export async function runAdAction(adId: string, action: AdAction, includeParents
 }
 
 export async function loadActions(): Promise<ActionLog[]> {
-  const { data, error } = await supabase.from("fb_ad_actions").select("id,ad_name,action,include_parents,by_email,ok,error,status_after,created_at").order("created_at", { ascending: false }).limit(20);
+  const { data, error } = await supabase.from("fb_ad_actions").select("id,ad_name,action,include_parents,by_email,ok,error,status_after,created_at").order("created_at", { ascending: false }).limit(200);
   if (error) throw error;
   return (data ?? []) as ActionLog[];
 }
