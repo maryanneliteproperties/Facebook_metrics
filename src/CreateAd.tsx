@@ -77,7 +77,6 @@ export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onCha
       ) : (
         <Wizard forms={opts.forms} onBuilt={(b) => { setBuilt(b); onChanged(); }} />
       )}
-      <BuildHistory />
       <CampaignManager />
     </>
   );
@@ -577,7 +576,7 @@ function liveView(st: LiveStatus): { label: string; tone: string; action: "pause
   return { label: "Live", tone: "good", action: "pause" };
 }
 
-function BuildHistory() {
+export function BuildHistory() {
   const [rows, setRows] = useState<any[]>([]);
   const [status, setStatus] = useState<Record<string, LiveStatus>>({});
   const [busy, setBusy] = useState("");
@@ -599,22 +598,25 @@ function BuildHistory() {
 
   async function act(adId: string, action: "pause" | "resume") {
     const text = action === "pause"
-      ? "Indha ad-a PAUSE pannanuma? Spend udane nikkum."
-      : "Indha ad-a LIVE pannanuma? Ad, ad set, campaign moonum ON aagum, budget padi spend aagum.";
+      ? "Pause this ad? Spending stops right away."
+      : "Make this ad live? The ad, ad set and campaign will all be turned ON and will spend as per the budget.";
     if (!window.confirm(text)) return;
     setBusy(adId); setMsg("");
     try {
       await runAdAction(adId, action, action === "resume");
-      setMsg(action === "pause" ? "⏸ Ad pause aagiduchu." : "🚀 Ad live aagiduchu. Facebook review mudinjadhum run aagum.");
+      setMsg(action === "pause" ? "⏸ Ad paused." : "🚀 Ad is live. It starts running once Facebook finishes its review.");
       await refreshStatus([adId]);
     } catch (e: any) { setMsg("❌ " + e.message); }
     setBusy("");
   }
 
-  if (!rows.length) return null;
   return (
     <section className="card">
-      <h3>Recently created</h3>
+      <div className="camp-head">
+        <h3>Recently created</h3>
+        <button className="btn small" onClick={() => refreshStatus(rows.map((r: any) => r.ad_id).filter(Boolean))} title="Refresh status">↻</button>
+      </div>
+      {!rows.length && <div className="muted">No ads created from this site yet.</div>}
       {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       <div className="table-wrap">
         <table>
@@ -647,7 +649,7 @@ function BuildHistory() {
         <DeleteBox adId={del.id} adName={del.name} onClose={() => setDel(null)}
           onDone={(text) => { setDel(null); setMsg(text); refreshStatus([del.id]); }} />
       )}
-      <p className="muted small"><b>Not live</b> = paused, innum publish pannala → 🚀 Go live. <b>Live</b> / <b>In review</b> = ON → ⏸ Pause. <b>Updating</b> = Facebook ippo dhaan maathudhu, sila nimisham kazhichu refresh pannunga. <b>Archived / Deleted</b> = remove aanadhu, edhuvum panna mudiyaadhu. 🗑 = ad / ad set / campaign delete.</p>
+      <p className="muted small"><b>Not live</b> = paused, not published yet → 🚀 Go live. <b>Live</b> / <b>In review</b> = ON → ⏸ Pause. <b>Updating…</b> = Facebook is applying a change; refresh in a few minutes. <b>Archived / Deleted</b> = removed, no action possible. 🗑 = delete the ad / ad set / campaign.</p>
     </section>
   );
 }

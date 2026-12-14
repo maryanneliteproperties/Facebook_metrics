@@ -37,22 +37,22 @@ export default function DeleteBox({ adId, adName, onClose, onDone }: {
     setBusy(true); setError("");
     try {
       const r = await call<{ name: string }>({ action: "delete", ad_id: adId, level });
-      onDone(`🗑 ${level === "ad" ? "Ad" : level === "adset" ? "Ad set" : "Campaign"} "${r.name}" delete aagiduchu.`);
+      onDone(`🗑 ${level === "ad" ? "Ad" : level === "adset" ? "Ad set" : "Campaign"} "${r.name}" deleted.`);
     } catch (e: any) { setError(e.message); setBusy(false); }
   }
 
   const opts: { key: Level; title: string; name: string; note: string }[] = info ? [
-    { key: "ad", title: "Ad mattum", name: info.ad.name, note: "Indha ad mattum pogum. Ad set, campaign appadiye irukum." },
-    { key: "adset", title: "Ad set", name: info.adset.name, note: `Ad set-um adhula ulla ${info.adset.ads} ad${info.adset.ads === 1 ? "" : "s"}-um pogum.` },
-    { key: "campaign", title: "Full campaign", name: info.campaign.name, note: `Campaign, ${info.campaign.adsets} ad set${info.campaign.adsets === 1 ? "" : "s"}, ${info.campaign.ads} ad${info.campaign.ads === 1 ? "" : "s"} ellaam pogum.` },
+    { key: "ad", title: "Ad only", name: info.ad.name, note: "Only this ad is deleted. The ad set and campaign stay." },
+    { key: "adset", title: "Ad set", name: info.adset.name, note: `The ad set and its ${info.adset.ads} ad${info.adset.ads === 1 ? "" : "s"} are deleted. The campaign stays.` },
+    { key: "campaign", title: "Full campaign", name: info.campaign.name, note: `The campaign, its ${info.campaign.adsets} ad set${info.campaign.adsets === 1 ? "" : "s"} and ${info.campaign.ads} ad${info.campaign.ads === 1 ? "" : "s"} are all deleted.` },
   ] : [];
 
   return (
     <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <h3>🗑 Delete pannanumaa?</h3>
+        <h3>🗑 Delete?</h3>
         <div className="muted small">Ad: <b>{adName}</b></div>
-        {!info && !error && <div className="muted">Facebook la check panrom…</div>}
+        {!info && !error && <div className="muted">Checking on Facebook…</div>}
         {info && (
           <div className="del-opts">
             {opts.map((o) => (
@@ -67,8 +67,8 @@ export default function DeleteBox({ adId, adName, onClose, onDone }: {
         )}
         {info && (
           <>
-            <p className="bad-text"><b>Thirumba kondu vara mudiyaadhu.</b> Facebook la delete aana apram restore panna option illa. Pazhaya spend / leads report dashboard la appadiye irukum.</p>
-            <label className="del-type">Confirm panna <b>DELETE</b> nu type pannunga
+            <p className="bad-text"><b>This cannot be undone.</b> Facebook has no restore option after delete. Past spend / leads reports stay in the dashboard.</p>
+            <label className="del-type">Type <b>DELETE</b> to confirm
               <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" autoFocus />
             </label>
           </>
@@ -77,7 +77,7 @@ export default function DeleteBox({ adId, adName, onClose, onDone }: {
         <div className="modal-btns">
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="btn primary danger" onClick={confirm} disabled={busy || !info || typed.trim().toUpperCase() !== "DELETE"}>
-            {busy ? "Delete panrom…" : level === "ad" ? "Delete ad" : level === "adset" ? "Delete ad set" : "Delete campaign"}
+            {busy ? "Deleting…" : level === "ad" ? "Delete ad" : level === "adset" ? "Delete ad set" : "Delete campaign"}
           </button>
         </div>
       </div>
@@ -102,7 +102,7 @@ const levelName = { campaign: "Campaign", adset: "Ad set", ad: "Ad" } as const;
 export function CampaignManager() {
   const [list, setList] = useState<Camp[] | null>(null);
   const [error, setError] = useState("");
-  const [emptyOnly, setEmptyOnly] = useState(false);
+  const [emptyOnly, setEmptyOnly] = useState(true);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Record<string, TreeSet[] | "loading" | string>>({});
   const [del, setDel] = useState<Target | null>(null);
@@ -134,7 +134,7 @@ export function CampaignManager() {
     setBusy(true); setDelError("");
     try {
       await call({ action: "delete_object", level: del.level, id: del.id });
-      setMsg(`🗑 ${levelName[del.level]} "${del.name}" delete aagiduchu.`);
+      setMsg(`🗑 ${levelName[del.level]} "${del.name}" deleted.`);
       if (del.level === "campaign") setList((l) => (l ?? []).filter((c) => c.id !== del.id));
       else {
         await loadTree(del.campaignId);
@@ -158,13 +158,13 @@ export function CampaignManager() {
       <div className="camp-head">
         <h3>Campaigns · Ad sets · Ads</h3>
         <input className="camp-search" placeholder="Search campaign…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={emptyOnly} onChange={(e) => setEmptyOnly(e.target.checked)} /> Kaali campaigns mattum ({emptyCount})</label>
+        <label className="check"><input type="checkbox" checked={emptyOnly} onChange={(e) => setEmptyOnly(e.target.checked)} /> Empty campaigns only ({emptyCount})</label>
         <button className="btn small" onClick={load} title="Refresh">↻</button>
       </div>
-      <p className="muted small" style={{ marginTop: 0 }}>Campaign name-a click pannaa adhula ulla ad sets, ads theriyum. Ovvonnukkum 🗑 — thaniya delete pannalaam.</p>
+      <p className="muted small" style={{ marginTop: 0 }}>Click a campaign to see its ad sets and ads. Use 🗑 on any row to delete that item on its own.</p>
       {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       {error && <div className="error">{error}</div>}
-      {!list && !error && <div className="muted">Facebook la irundhu edukkurom…</div>}
+      {!list && !error && <div className="muted">Loading from Facebook…</div>}
       {list && (
         <div className="table-wrap">
           <table className="tree">
@@ -175,7 +175,7 @@ export function CampaignManager() {
                 return [
                   <tr key={c.id} className="lvl-campaign">
                     <td className="name" style={{ whiteSpace: "normal" }}>
-                      <button className="tree-toggle" onClick={() => toggle(c.id)}>{t ? "▾" : "▸"}</button>
+                      <button className="tree-toggle" onClick={() => toggle(c.id)} aria-label={t ? "Collapse" : "Expand"}>{t ? "▾" : "▸"}</button>
                       <span className="lvl-tag">Campaign</span> <a onClick={() => toggle(c.id)}>{c.name}</a>
                     </td>
                     <td>{statusPill(c.status)}</td>
@@ -183,11 +183,11 @@ export function CampaignManager() {
                     <td>{c.adsets} ad set{c.adsets === 1 ? "" : "s"} · {c.ads === 0 ? <span className="bad-text">0 ads</span> : `${c.ads} ad${c.ads === 1 ? "" : "s"}`}</td>
                     <td>{new Date(c.created).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
                     <td><button className="btn small act del" title="Campaign delete" onClick={() => ask({ level: "campaign", id: c.id, name: c.name, campaignId: c.id, running: c.active_ads > 0,
-                      note: `Campaign-um adhula ulla ${c.adsets} ad set, ${c.ads} ad ellaamey delete aagum.` })}>🗑</button></td>
+                      note: `The campaign and its ${c.adsets} ad set${c.adsets === 1 ? "" : "s"} and ${c.ads} ad${c.ads === 1 ? "" : "s"} will all be deleted.` })}>🗑</button></td>
                   </tr>,
-                  t === "loading" && <tr key={c.id + "-l"}><td colSpan={6} className="muted tree-indent1">Load aagudhu…</td></tr>,
+                  t === "loading" && <tr key={c.id + "-l"}><td colSpan={6} className="muted tree-indent1">Loading…</td></tr>,
                   typeof t === "string" && t !== "loading" && <tr key={c.id + "-e"}><td colSpan={6} className="bad-text tree-indent1">{t}</td></tr>,
-                  Array.isArray(t) && !t.length && <tr key={c.id + "-0"}><td colSpan={6} className="muted tree-indent1">Ad sets illa (kaali campaign).</td></tr>,
+                  Array.isArray(t) && !t.length && <tr key={c.id + "-0"}><td colSpan={6} className="muted tree-indent1">No ad sets (empty campaign).</td></tr>,
                   ...(Array.isArray(t) ? t.flatMap((s) => [
                     <tr key={s.id} className="lvl-adset">
                       <td className="name tree-indent1" style={{ whiteSpace: "normal" }}><span className="lvl-tag">Ad set</span> {s.name}</td>
@@ -196,7 +196,7 @@ export function CampaignManager() {
                       <td>{s.ads.length === 0 ? <span className="bad-text">0 ads</span> : `${s.ads.length} ad${s.ads.length === 1 ? "" : "s"}`}</td>
                       <td></td>
                       <td><button className="btn small act del" title="Ad set delete" onClick={() => ask({ level: "adset", id: s.id, name: s.name, campaignId: c.id, running: s.ads.some((a) => a.status === "ACTIVE"),
-                        note: `Ad set-um adhula ulla ${s.ads.length} ad${s.ads.length === 1 ? "" : "s"}-um delete aagum. Campaign appadiye irukum.` })}>🗑</button></td>
+                        note: `The ad set and its ${s.ads.length} ad${s.ads.length === 1 ? "" : "s"} will be deleted. The campaign stays.` })}>🗑</button></td>
                     </tr>,
                     ...s.ads.map((a) => (
                       <tr key={a.id} className="lvl-ad">
@@ -204,13 +204,13 @@ export function CampaignManager() {
                         <td>{statusPill(a.status)}</td>
                         <td></td><td></td><td></td>
                         <td><button className="btn small act del" title="Ad delete" onClick={() => ask({ level: "ad", id: a.id, name: a.name, campaignId: c.id, running: a.status === "ACTIVE",
-                          note: "Indha ad mattum delete aagum. Ad set, campaign appadiye irukum." })}>🗑</button></td>
+                          note: "Only this ad will be deleted. The ad set and campaign stay." })}>🗑</button></td>
                       </tr>
                     )),
                   ]) : []),
                 ];
               })}
-              {!rows.length && <tr><td colSpan={6} className="muted">{emptyOnly ? "Kaali campaigns illa 👍" : "Campaigns illa."}</td></tr>}
+              {!rows.length && <tr><td colSpan={6} className="muted">{emptyOnly ? "No empty campaigns 👍" : "No campaigns."}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -219,18 +219,18 @@ export function CampaignManager() {
       {del && (
         <div className="modal-bg" onClick={busy ? undefined : () => setDel(null)}>
           <div className="modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h3>🗑 {levelName[del.level]} delete pannanumaa?</h3>
+            <h3>🗑 Delete this {levelName[del.level].toLowerCase()}?</h3>
             <div><span className="lvl-tag">{levelName[del.level]}</span> <b>{del.name}</b></div>
             <p>{del.note}</p>
-            {del.running && <p className="bad-text"><b>Idhula ippo ad run aagudhu.</b> Delete pannaa udane nikkum.</p>}
-            <p className="bad-text"><b>Thirumba kondu vara mudiyaadhu.</b> Pazhaya spend / leads report dashboard la appadiye irukum.</p>
-            <label className="del-type">Confirm panna <b>DELETE</b> nu type pannunga
+            {del.running && <p className="bad-text"><b>An ad in here is running right now.</b> Deleting stops it immediately.</p>}
+            <p className="bad-text"><b>This cannot be undone.</b> Past spend / leads reports stay in the dashboard.</p>
+            <label className="del-type">Type <b>DELETE</b> to confirm
               <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" autoFocus />
             </label>
             {delError && <div className="error">{delError}</div>}
             <div className="modal-btns">
               <button className="btn" onClick={() => setDel(null)} disabled={busy}>Cancel</button>
-              <button className="btn primary danger" onClick={confirm} disabled={busy || typed.trim().toUpperCase() !== "DELETE"}>{busy ? "Delete panrom…" : `Delete ${levelName[del.level].toLowerCase()}`}</button>
+              <button className="btn primary danger" onClick={confirm} disabled={busy || typed.trim().toUpperCase() !== "DELETE"}>{busy ? "Deleting…" : `Delete ${levelName[del.level].toLowerCase()}`}</button>
             </div>
           </div>
         </div>

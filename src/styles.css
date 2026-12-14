@@ -246,11 +246,12 @@ tbody tr:hover { background: #fbfaf6; }
 .camp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .camp-head h3 { margin: 0; margin-right: auto; }
 .camp-search { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; min-width: 200px; }
-.tree .tree-toggle { border: 0; background: none; cursor: pointer; font-size: 13px; width: 18px; padding: 0; color: var(--grey); }
+.tree .tree-toggle { border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; font-size: 18px; line-height: 1; width: 28px; height: 28px; padding: 0; margin-right: 6px; color: var(--ink); vertical-align: middle; }
+.tree .tree-toggle:hover { background: #f2c23033; border-color: #f2c230; }
 .tree .name a { cursor: pointer; color: var(--ink); }
 .tree .name a:hover { text-decoration: underline; }
-.tree .tree-indent1 { padding-left: 34px; }
-.tree .tree-indent2 { padding-left: 58px; }
+.tree .tree-indent1 { padding-left: 46px; }
+.tree .tree-indent2 { padding-left: 74px; }
 .tree tr.lvl-adset td { background: #fbfaf6; }
 .tree tr.lvl-ad td { background: #fdfdfb; font-size: 13px; }
 .lvl-tag { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: #f2c23033; color: #6b5300; margin-right: 4px; vertical-align: 1px; }

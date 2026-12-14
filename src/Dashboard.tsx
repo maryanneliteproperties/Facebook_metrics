@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "./supabase";
 import { Logo } from "./App";
-import CreateAd from "./CreateAd";
+import CreateAd, { BuildHistory } from "./CreateAd";
 import DeleteBox from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
@@ -10,7 +10,7 @@ import {
   dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, money, pct, saveSettings,
 } from "./metrics";
 
-type Tab = "overview" | "ads" | "best" | "alerts" | "create";
+type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent";
 // Date presets in IST. Weeks start on Monday.
 const weekStart = (iso: string) => addDays(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
 const monthStart = (iso: string) => iso.slice(0, 8) + "01";
@@ -249,6 +249,7 @@ export default function Dashboard({ email }: { email: string }) {
           ["best", "Best & Worst"],
           ["alerts", `Alerts${alerts.length ? ` (${alerts.length})` : ""}`],
           ["create", "＋ Create Ad"],
+          ["recent", "Recently Created"],
         ] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
@@ -268,6 +269,7 @@ export default function Dashboard({ email }: { email: string }) {
           {tab === "best" && <BestWorst stats={stats} settings={settings} actions={actions} />}
           {tab === "alerts" && <Alerts alerts={alerts} />}
           {tab === "create" && <CreateAd stats={allStats} onChanged={load} />}
+          {tab === "recent" && <BuildHistory />}
         </main>
       )}
 
