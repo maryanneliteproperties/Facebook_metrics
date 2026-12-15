@@ -141,17 +141,18 @@ export default function Dashboard({ email }: { email: string }) {
 
   // Targets live in the database so every viewer and device (and the morning notification) uses the same numbers.
   // Typing updates the screen at once; the save goes out 0.8 s after the last key.
-  const [targetsInfo, setTargetsInfo] = useState<{ by: string | null; at: string | null; saving: boolean; error: string }>({ by: null, at: null, saving: false, error: "" });
+  const [targetsInfo, setTargetsInfo] = useState<{ by: string | null; at: string | null; saving: boolean; error: string; canEdit: boolean }>({ by: null, at: null, saving: false, error: "", canEdit: false });
   const saveTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     loadSharedTargets().then((t) => {
       if (!t) return;
       const s = { targetCpl: t.targetCpl, minSpend: t.minSpend };
       setSettings(s); saveSettings(s);
-      setTargetsInfo((i) => ({ ...i, by: t.updatedBy, at: t.updatedAt }));
+      setTargetsInfo((i) => ({ ...i, by: t.updatedBy, at: t.updatedAt, canEdit: t.canEdit }));
     });
   }, []);
   function updateSettings(s: Settings) {
+    if (!targetsInfo.canEdit) return;
     setSettings(s);
     saveSettings(s);
     window.clearTimeout(saveTimer.current);
@@ -161,7 +162,7 @@ export default function Dashboard({ email }: { email: string }) {
       try {
         await saveSharedTargets(s);
         const t = await loadSharedTargets();
-        setTargetsInfo({ by: t?.updatedBy ?? null, at: t?.updatedAt ?? null, saving: false, error: "" });
+        setTargetsInfo({ by: t?.updatedBy ?? null, at: t?.updatedAt ?? null, saving: false, error: "", canEdit: t?.canEdit ?? true });
       } catch (e: any) { setTargetsInfo((i) => ({ ...i, saving: false, error: e.message ?? "Could not save" })); }
     }, 800);
   }
@@ -221,14 +222,14 @@ export default function Dashboard({ email }: { email: string }) {
           <span>CPL colours, Best &amp; Worst, Alerts and the morning notification use these numbers — the same for everyone</span>
           <span className="tf-saved">
             {targetsInfo.saving ? "Saving…" : targetsInfo.error ? <span className="bad-text">Not saved: {targetsInfo.error}</span>
-              : targetsInfo.at ? `Saved · ${targetsInfo.by && targetsInfo.by !== "setup" ? targetsInfo.by + " · " : ""}${new Date(targetsInfo.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}` : ""}
+              : !targetsInfo.canEdit ? "🔒 Only the admin can change these" : targetsInfo.at ? `Saved · ${targetsInfo.by && targetsInfo.by !== "setup" ? targetsInfo.by + " · " : ""}${new Date(targetsInfo.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}` : ""}
           </span>
         </div>
         <label className="target-field">
           <span className="tf-label">Target cost per lead</span>
           <span className="tf-input">
             <span>₹</span>
-            <input type="number" min={1} inputMode="numeric" value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
+            <input type="number" min={1} inputMode="numeric" disabled={!targetsInfo.canEdit} title={targetsInfo.canEdit ? undefined : "Only the admin can change this"} value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
           </span>
           <span className="tf-hint">
             <i className="dot-g" /> up to {money(settings.targetCpl)} <i className="dot-o" /> above <i className="dot-r" /> over {money(settings.targetCpl * 1.5)}
@@ -238,7 +239,7 @@ export default function Dashboard({ email }: { email: string }) {
           <span className="tf-label">Minimum spend to judge an ad</span>
           <span className="tf-input">
             <span>₹</span>
-            <input type="number" min={0} step={100} inputMode="numeric" value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
+            <input type="number" min={0} step={100} inputMode="numeric" disabled={!targetsInfo.canEdit} title={targetsInfo.canEdit ? undefined : "Only the admin can change this"} value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
           </span>
           <span className="tf-hint">Ads below this spend are not ranked yet</span>
         </label>
