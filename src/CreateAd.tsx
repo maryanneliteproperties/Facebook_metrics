@@ -385,6 +385,7 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
   const [creative, setCreative] = useState<Creative>(emptyCreative());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!adId) return;
@@ -466,8 +467,34 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
 
       {error && <div className="error" style={{ marginTop: 12 }}>{error}</div>}
       <div className="modal-btns" style={{ marginTop: 16 }}>
-        <button className="btn primary" disabled={busy || !adId || (level === "adset" && Number(budget) < 100)} onClick={submit}>{busy ? "Facebook la copy panrom…" : "⧉ Create copy (paused)"}</button>
+        <button className="btn primary" disabled={busy || !adId || (level === "adset" && Number(budget) < 100)} onClick={() => setConfirmOpen(true)}>{busy ? "Copying on Facebook…" : "⧉ Create copy (paused)"}</button>
       </div>
+      {confirmOpen && (
+        <div className="modal-bg" onClick={busy ? undefined : () => setConfirmOpen(false)}>
+          <div className="modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <h3>⧉ Create this copy?</h3>
+            <div className="confirm-list">
+              <div><span className="muted">Copy of</span><b>{details?.name ?? ranked.find((r) => r.ad_id === adId)?.name ?? adId}</b></div>
+              {level === "adset" ? (
+                <>
+                  <div><span className="muted">New campaign</span><b>{campaignName || "—"}</b></div>
+                  <div><span className="muted">New ad set</span><b>{adsetName || "—"}</b></div>
+                  <div><span className="muted">Daily budget</span><b>₹{Number(budget).toLocaleString("en-IN")}</b></div>
+                </>
+              ) : (
+                <div><span className="muted">Goes into</span><b>the same ad set ({details?.adset?.name ?? "—"})</b></div>
+              )}
+              <div><span className="muted">New ad</span><b>{adName || "—"}</b></div>
+              <div><span className="muted">Creative</span><b>{changeCreative ? "New image / text you entered" : "Same image and text"}</b></div>
+            </div>
+            <p className="muted small">Everything is created <b>paused</b> — nothing is spent until you press Publish on the next screen.</p>
+            <div className="modal-btns">
+              <button className="btn" onClick={() => setConfirmOpen(false)} disabled={busy}>Cancel</button>
+              <button className="btn primary" onClick={async () => { await submit(); setConfirmOpen(false); }} disabled={busy}>{busy ? "Creating…" : "Yes, create (paused)"}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -793,9 +820,10 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
 
   return (
     <section className="card builder">
+      <button className="btn small" onClick={onDone} style={{ marginBottom: 10 }}>← Back</button>
       <div className="row-between">
-        <h3 style={{ margin: 0 }}>{live ? "🚀 Ad live aagiduchu" : "✅ Paused-aa create aagiduchu"}</h3>
-        <a className="btn" href={adsManagerUrl(built.ad_id)} target="_blank" rel="noreferrer">Ads Manager-la open ↗</a>
+        <h3 style={{ margin: 0 }}>{live ? "🚀 Ad is live" : "✅ Created (paused)"}</h3>
+        <a className="btn" href={adsManagerUrl(built.ad_id)} target="_blank" rel="noreferrer">Open in Ads Manager ↗</a>
       </div>
       <p className="muted small">Ad ID {built.ad_id}{built.adset_id ? ` · Ad set ${built.adset_id}` : ""}{built.campaign_id ? ` · Campaign ${built.campaign_id}` : ""}</p>
       <div className="preview-wrap">
@@ -805,19 +833,20 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
               <button key={k} className={format === k ? "on" : ""} onClick={() => setFormat(k)}>{l}</button>
             ))}
           </div>
-          {src ? <iframe title="Ad preview" src={src} className="preview" /> : <div className="preview ph">{err ? "Preview illa" : "Preview load aagudhu…"}</div>}
+          {src ? <iframe title="Ad preview" src={src} className="preview" /> : <div className="preview ph">{err ? "No preview" : "Loading preview…"}</div>}
         </div>
         <div className="publish-box">
           {live ? (
             <>
-              <p>Facebook review mudinjadhum (normally 15 min – 24 mani) ad run aaga aarambikkum. Ippo status: <b>{live.replace(/_/g, " ").toLowerCase()}</b>.</p>
+              <p>The ad starts running once Facebook finishes its review (usually 15 minutes to 24 hours). Status now: <b>{live.replace(/_/g, " ").toLowerCase()}</b>.</p>
               <button className="btn" onClick={onDone}>Done</button>
             </>
           ) : (
             <>
-              <p>Preview sariyaa irundha <b>Publish</b> pannunga. Ad, ad set, campaign moonum ON aagum, budget padi spend aagum.</p>
+              <p>If the preview looks right, press <b>Publish</b>. The ad, ad set and campaign are turned ON and start spending as per the budget.</p>
               <button className="btn primary" onClick={() => setConfirm(true)}>🚀 Publish (go live)</button>
-              <button className="btn" onClick={onDone}>Paused-aave vechikiren</button>
+              <button className="btn" onClick={onDone}>Keep it paused & go back</button>
+              <p className="muted small">You can publish it later from <b>Recently Created</b>.</p>
             </>
           )}
           {err && <div className="error">{err}</div>}
@@ -826,8 +855,8 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
       {confirm && (
         <div className="modal-bg" onClick={busy ? undefined : () => setConfirm(false)}>
           <div className="modal card" onClick={(e) => e.stopPropagation()}>
-            <h3>🚀 Indha ad-a live pannanumaa?</h3>
-            <p>Ad, adhoda ad set, campaign moonum Facebook la <b>ON</b> aagum. Campaign / ad set budget padi <b>dhinamum spend aagum</b>. Venumna apram Pause pannalaam.</p>
+            <h3>🚀 Make this ad live?</h3>
+            <p>The ad, its ad set and its campaign are turned <b>ON</b> on Facebook and will <b>spend every day</b> as per the budget. You can pause it any time.</p>
             <div className="modal-btns">
               <button className="btn" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
               <button className="btn primary" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Yes, publish"}</button>
