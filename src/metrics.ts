@@ -82,6 +82,19 @@ export function loadSettings(): Settings {
     return defaultSettings;
   }
 }
+// Shared targets (same for every viewer and device; the morning notification uses them too).
+export type SharedTargets = Settings & { updatedBy: string | null; updatedAt: string | null };
+export async function loadSharedTargets(): Promise<SharedTargets | null> {
+  const { data, error } = await supabase.rpc("fb_metrics_get_targets");
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || !row) return null;
+  return { targetCpl: Number(row.target_cpl), minSpend: Number(row.min_spend), updatedBy: row.updated_by ?? null, updatedAt: row.updated_at ?? null };
+}
+export async function saveSharedTargets(s: Settings) {
+  const { error } = await supabase.rpc("fb_metrics_set_targets", { p_target_cpl: s.targetCpl, p_min_spend: s.minSpend });
+  if (error) throw error;
+}
+
 export function saveSettings(s: Settings) {
   try {
     localStorage.setItem("fb-metrics-settings", JSON.stringify(s));

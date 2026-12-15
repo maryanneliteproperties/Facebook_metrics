@@ -332,3 +332,4 @@ tbody tr:hover { background: #fbfaf6; }
 .tree td.act-col .btn { height: 30px; vertical-align: top; display: inline-flex; align-items: center; justify-content: center; }
 .tree td.act-col .btn.small:not(.icon-btn) { padding: 0 10px; }
 .tree td.tree-indent1::before, .tree td.tree-indent2::before { height: 25px; }
+.targets-title .tf-saved { font-size: 11.5px; color: var(--grey); margin-top: 2px; }

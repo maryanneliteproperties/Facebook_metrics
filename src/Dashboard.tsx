@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "./supabase";
 import { Logo } from "./App";
@@ -7,7 +7,7 @@ import DeleteBox, { TrashIcon } from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
   addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
-  dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, money, pct, saveSettings,
+  dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, loadSharedTargets, money, pct, saveSettings, saveSharedTargets,
 } from "./metrics";
 
 type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent" | "activity";
@@ -139,9 +139,31 @@ export default function Dashboard({ email }: { email: string }) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Targets live in the database so every viewer and device (and the morning notification) uses the same numbers.
+  // Typing updates the screen at once; the save goes out 0.8 s after the last key.
+  const [targetsInfo, setTargetsInfo] = useState<{ by: string | null; at: string | null; saving: boolean; error: string }>({ by: null, at: null, saving: false, error: "" });
+  const saveTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    loadSharedTargets().then((t) => {
+      if (!t) return;
+      const s = { targetCpl: t.targetCpl, minSpend: t.minSpend };
+      setSettings(s); saveSettings(s);
+      setTargetsInfo((i) => ({ ...i, by: t.updatedBy, at: t.updatedAt }));
+    });
+  }, []);
   function updateSettings(s: Settings) {
     setSettings(s);
     saveSettings(s);
+    window.clearTimeout(saveTimer.current);
+    if (!(s.targetCpl >= 1) || !(s.minSpend >= 0)) return;
+    saveTimer.current = window.setTimeout(async () => {
+      setTargetsInfo((i) => ({ ...i, saving: true, error: "" }));
+      try {
+        await saveSharedTargets(s);
+        const t = await loadSharedTargets();
+        setTargetsInfo({ by: t?.updatedBy ?? null, at: t?.updatedAt ?? null, saving: false, error: "" });
+      } catch (e: any) { setTargetsInfo((i) => ({ ...i, saving: false, error: e.message ?? "Could not save" })); }
+    }, 800);
   }
 
   const allStats = useMemo(() => (data ? buildAdStats(data.daily, data.ads, data.crm) : []), [data]);
@@ -196,7 +218,11 @@ export default function Dashboard({ email }: { email: string }) {
       <section className="targets" aria-label="Performance targets">
         <div className="targets-title">
           <b>🎯 Performance targets</b>
-          <span>CPL colours, Best &amp; Worst and Alerts use these numbers</span>
+          <span>CPL colours, Best &amp; Worst, Alerts and the morning notification use these numbers — the same for everyone</span>
+          <span className="tf-saved">
+            {targetsInfo.saving ? "Saving…" : targetsInfo.error ? <span className="bad-text">Not saved: {targetsInfo.error}</span>
+              : targetsInfo.at ? `Saved · ${targetsInfo.by && targetsInfo.by !== "setup" ? targetsInfo.by + " · " : ""}${new Date(targetsInfo.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}` : ""}
+          </span>
         </div>
         <label className="target-field">
           <span className="tf-label">Target cost per lead</span>
