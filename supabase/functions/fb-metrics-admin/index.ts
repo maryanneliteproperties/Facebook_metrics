@@ -1,5 +1,7 @@
 // Admin PIN for the shared performance targets.
 // POST {"action": "check", "pin"} -> {ok}; {"action": "set_targets", "pin", "target_cpl", "min_spend"} -> {ok}.
+// POST {"action": "login", "email", "pin"} (no sign-in needed): for an email with role admin in fb_metrics_viewers,
+//   returns a one-time token_hash the browser exchanges for a session (verifyOtp). No email is sent.
 // The caller must be a signed-in dashboard viewer; the PIN is the FB_METRICS_ADMIN_PIN secret (never sent to the browser).
 // 5 wrong PINs within 15 minutes block that email for 15 minutes.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
@@ -26,6 +28,30 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
   if (request.method !== "POST") return json(405, { error: "Method not allowed" });
   const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
+  const input = await request.json().catch(() => ({}));
+  const secret = env("FB_METRICS_ADMIN_PIN");
+  const pin = typeof input?.pin === "string" ? input.pin.trim().slice(0, 64) : "";
+  const since = new Date(Date.now() - 15 * 60000).toISOString();
+  const blocked = async (who: string) => {
+    const { count } = await db.from("fb_admin_pin_attempts").select("id", { count: "exact", head: true }).eq("email", who).eq("ok", false).gte("created_at", since);
+    return count ?? 0;
+  };
+
+  if (input?.action === "login") {
+    const who = typeof input?.email === "string" ? input.email.trim().toLowerCase().slice(0, 200) : "";
+    if (secret.length < 4) return json(503, { error: "Admin PIN is not set up yet (FB_METRICS_ADMIN_PIN secret in Supabase)." });
+    const fails = await blocked(who);
+    if (fails >= 5) return json(429, { error: "Too many wrong tries. Try again in 15 minutes." });
+    const { data: admin } = await db.from("fb_metrics_viewers").select("email").eq("email", who).eq("role", "admin").maybeSingle();
+    const ok = !!admin && !!pin && await samePin(pin, secret);
+    await db.from("fb_admin_pin_attempts").insert({ email: who || "(empty)", ok });
+    // Same answer for an unknown email and a wrong PIN, so neither can be probed.
+    if (!ok) return json(403, { error: `Email or PIN is wrong. ${Math.max(0, 4 - fails)} tries left.` });
+    const { data, error } = await db.auth.admin.generateLink({ type: "magiclink", email: who });
+    const token_hash = (data as any)?.properties?.hashed_token;
+    if (error || !token_hash) return json(500, { error: "Could not start the session. Try again." });
+    return json(200, { token_hash });
+  }
 
   const jwt = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: auth } = jwt ? await db.auth.getUser(jwt) : { data: null };
@@ -34,18 +60,12 @@ Deno.serve(async (request) => {
   const { data: viewer } = await db.from("fb_metrics_viewers").select("email").eq("email", email).maybeSingle();
   if (!viewer) return json(403, { error: "Forbidden" });
 
-  const secret = env("FB_METRICS_ADMIN_PIN");
   if (secret.length < 4) return json(503, { error: "Admin PIN is not set up yet (FB_METRICS_ADMIN_PIN secret in Supabase)." });
-
-  const since = new Date(Date.now() - 15 * 60000).toISOString();
-  const { count } = await db.from("fb_admin_pin_attempts").select("id", { count: "exact", head: true }).eq("email", email).eq("ok", false).gte("created_at", since);
-  if ((count ?? 0) >= 5) return json(429, { error: "Too many wrong PINs. Try again in 15 minutes." });
-
-  const input = await request.json().catch(() => ({}));
-  const pin = typeof input?.pin === "string" ? input.pin.trim().slice(0, 64) : "";
+  const count = await blocked(email);
+  if (count >= 5) return json(429, { error: "Too many wrong PINs. Try again in 15 minutes." });
   const ok = !!pin && await samePin(pin, secret);
   await db.from("fb_admin_pin_attempts").insert({ email, ok });
-  if (!ok) return json(403, { error: `Wrong PIN. ${Math.max(0, 4 - (count ?? 0))} tries left.` });
+  if (!ok) return json(403, { error: `Wrong PIN. ${Math.max(0, 4 - count)} tries left.` });
 
   if (input?.action === "check") return json(200, { ok: true });
   if (input?.action === "set_targets") {

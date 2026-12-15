@@ -82,6 +82,20 @@ function Login() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState("");
+  const [usePin, setUsePin] = useState(false);
+  const [pin, setPin] = useState("");
+
+  async function pinLogin() {
+    setBusy(true); setError("");
+    const { data, error } = await supabase.functions.invoke("fb-metrics-admin", { body: { action: "login", email: email.trim(), pin } });
+    let msg = error?.message ?? "";
+    if (error) { try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ } }
+    if (error || !data?.token_hash) { setBusy(false); return setError(msg || "Could not sign in"); }
+    const { error: e2 } = await supabase.auth.verifyOtp({ type: "magiclink", token_hash: data.token_hash });
+    setPin("");
+    setBusy(false);
+    if (e2) setError(e2.message);
+  }
 
   async function sendLink() {
     if (!email.trim()) return setError("Type your email first, then click this.");
@@ -94,6 +108,7 @@ function Login() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (usePin) return pinLogin();
     setBusy(true);
     setError("");
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -111,14 +126,22 @@ function Login() {
           Email
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
-        <label>
-          Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
+        {usePin ? (
+          <label>
+            Admin PIN
+            <input type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} required />
+          </label>
+        ) : (
+          <label>
+            Password
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+        )}
         {error && <div className="error">{error}</div>}
         {sent && <div className="muted small">{sent}</div>}
         <button className="btn primary" disabled={busy}>{busy ? "Please wait…" : "Sign in"}</button>
-        <button type="button" className="linkish" onClick={sendLink} disabled={busy}>New user or forgot password? Email me a link</button>
+        <button type="button" className="linkish" onClick={() => { setUsePin(!usePin); setError(""); }} disabled={busy}>{usePin ? "Sign in with password instead" : "Admin? Sign in with admin PIN"}</button>
+        {!usePin && <button type="button" className="linkish" onClick={sendLink} disabled={busy}>New user or forgot password? Email me a link</button>}
       </form>
     </div>
   );
