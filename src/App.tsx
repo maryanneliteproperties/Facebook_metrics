@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
+import { needsNewPassword, supabase } from "./supabase";
 import Dashboard from "./Dashboard";
 
 export function Logo({ size = 40 }: { size?: number }) {
@@ -12,10 +12,11 @@ export function Logo({ size = 40 }: { size?: number }) {
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [allowed, setAllowed] = useState<boolean | undefined>(undefined);
+  const [setPassword, setSetPassword] = useState(needsNewPassword);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === "PASSWORD_RECOVERY") setSetPassword(true); });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -26,6 +27,7 @@ export default function App() {
 
   if (session === undefined) return <div className="center muted">Loading…</div>;
   if (!session) return <Login />;
+  if (setPassword) return <SetPassword email={session.user.email ?? ""} onDone={() => { setSetPassword(false); window.history.replaceState(null, "", "/"); }} />;
   if (allowed === undefined) return <div className="center muted">Checking access…</div>;
   if (!allowed)
     return (
@@ -43,11 +45,52 @@ export default function App() {
   return <Dashboard email={session.user.email ?? ""} />;
 }
 
+function SetPassword({ email, onDone }: { email: string; onDone: () => void }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (pw.length < 8) return setError("Use at least 8 characters.");
+    if (pw !== pw2) return setError("The two passwords are not the same.");
+    setBusy(true); setError("");
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    setBusy(false);
+    if (error) return setError(error.message);
+    onDone();
+  }
+  return (
+    <div className="center">
+      <form className="card login" onSubmit={submit}>
+        <Logo size={56} />
+        <h2>Set your password</h2>
+        <p className="muted">{email}</p>
+        <label>New password<input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+        <label>Type it again<input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required /></label>
+        {error && <div className="error">{error}</div>}
+        <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save password"}</button>
+        <p className="muted small">Same login works in the telecaller CRM.</p>
+      </form>
+    </div>
+  );
+}
+
 function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState("");
+
+  async function sendLink() {
+    if (!email.trim()) return setError("Type your email first, then click this.");
+    setBusy(true); setError(""); setSent("");
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/` });
+    setBusy(false);
+    if (error) setError(error.message);
+    else setSent(`A link to set your password was sent to ${email.trim()}. Open it on this device.`);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -70,10 +113,12 @@ function Login() {
         </label>
         <label>
           Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         {error && <div className="error">{error}</div>}
-        <button className="btn primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        {sent && <div className="muted small">{sent}</div>}
+        <button className="btn primary" disabled={busy}>{busy ? "Please wait…" : "Sign in"}</button>
+        <button type="button" className="linkish" onClick={sendLink} disabled={busy}>New user or forgot password? Email me a link</button>
       </form>
     </div>
   );
