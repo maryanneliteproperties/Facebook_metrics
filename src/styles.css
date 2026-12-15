@@ -321,3 +321,14 @@ tbody tr:hover { background: #fbfaf6; }
 .create-right .camp-head .check { white-space: nowrap; flex: 0 0 auto; font-size: 13px; }
 .create-right .camp-head .btn { flex: 0 0 auto; }
 .seg.small-seg button { font-size: 12.5px; padding: 5px 10px; }
+
+/* Tree v4: every column lines up on the first line of a row (30px: toggle, buttons, title, budget). */
+.tree td { padding-top: 10px; padding-bottom: 10px; vertical-align: top; }
+.tree .tree-toggle { width: 30px; height: 30px; }
+.tree .tree-row { align-items: flex-start; }
+.tree .tree-title, .tree tr.lvl-adset .tree-title, .tree tr.lvl-ad .tree-title { line-height: 20px; padding-top: 5px; min-height: 30px; box-sizing: border-box; align-items: baseline; }
+.tree td.num, .create-right .tree td.num { line-height: 20px; padding-top: 15px; }
+.tree td.act-col { padding-top: 10px; }
+.tree td.act-col .btn { height: 30px; vertical-align: top; display: inline-flex; align-items: center; justify-content: center; }
+.tree td.act-col .btn.small:not(.icon-btn) { padding: 0 10px; }
+.tree td.tree-indent1::before, .tree td.tree-indent2::before { height: 25px; }

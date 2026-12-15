@@ -248,7 +248,7 @@ export default function Dashboard({ email }: { email: string }) {
           ["ads", `Ads (${stats.length})`],
           ["best", "Best & Worst"],
           ["alerts", `Alerts${alerts.length ? ` (${alerts.length})` : ""}`],
-          ["create", "＋ Create Ad"],
+          ["create", "＋ Manage Ads"],
           ["recent", "Recently Created"],
           ["activity", "Activity Log"],
         ] as [Tab, string][]).map(([k, l]) => (
