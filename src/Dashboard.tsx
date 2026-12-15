@@ -7,7 +7,7 @@ import DeleteBox, { TrashIcon } from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
   addDays, addRow, buildAdStats, buildAlerts, compact, contactRate, costPerVisit, count, cpc, cpl, cpm, ctr,
-  dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, loadSharedTargets, money, pct, saveSettings, saveSharedTargets,
+  dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, loadSharedTargets, money, pct, saveSettings, saveSharedTargets, checkAdminPin, saveTargetsWithPin,
 } from "./metrics";
 
 type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent" | "activity";
@@ -143,6 +143,17 @@ export default function Dashboard({ email }: { email: string }) {
   // Typing updates the screen at once; the save goes out 0.8 s after the last key.
   const [targetsInfo, setTargetsInfo] = useState<{ by: string | null; at: string | null; saving: boolean; error: string; canEdit: boolean }>({ by: null, at: null, saving: false, error: "", canEdit: false });
   const saveTimer = useRef<number | undefined>(undefined);
+  const [adminPin, setAdminPin] = useState("");        // kept in memory only, for this tab
+  const [pinBox, setPinBox] = useState<{ open: boolean; value: string; busy: boolean; error: string }>({ open: false, value: "", busy: false, error: "" });
+  const canEditTargets = targetsInfo.canEdit || !!adminPin;
+  async function unlockWithPin() {
+    setPinBox((b) => ({ ...b, busy: true, error: "" }));
+    try {
+      await checkAdminPin(pinBox.value);
+      setAdminPin(pinBox.value);
+      setPinBox({ open: false, value: "", busy: false, error: "" });
+    } catch (e: any) { setPinBox((b) => ({ ...b, busy: false, error: e.message })); }
+  }
   useEffect(() => {
     loadSharedTargets().then((t) => {
       if (!t) return;
@@ -152,7 +163,7 @@ export default function Dashboard({ email }: { email: string }) {
     });
   }, []);
   function updateSettings(s: Settings) {
-    if (!targetsInfo.canEdit) return;
+    if (!canEditTargets) return;
     setSettings(s);
     saveSettings(s);
     window.clearTimeout(saveTimer.current);
@@ -160,9 +171,9 @@ export default function Dashboard({ email }: { email: string }) {
     saveTimer.current = window.setTimeout(async () => {
       setTargetsInfo((i) => ({ ...i, saving: true, error: "" }));
       try {
-        await saveSharedTargets(s);
+        if (targetsInfo.canEdit) await saveSharedTargets(s); else await saveTargetsWithPin(adminPin, s);
         const t = await loadSharedTargets();
-        setTargetsInfo({ by: t?.updatedBy ?? null, at: t?.updatedAt ?? null, saving: false, error: "", canEdit: t?.canEdit ?? true });
+        setTargetsInfo({ by: t?.updatedBy ?? null, at: t?.updatedAt ?? null, saving: false, error: "", canEdit: t?.canEdit ?? targetsInfo.canEdit });
       } catch (e: any) { setTargetsInfo((i) => ({ ...i, saving: false, error: e.message ?? "Could not save" })); }
     }, 800);
   }
@@ -222,14 +233,15 @@ export default function Dashboard({ email }: { email: string }) {
           <span>CPL colours, Best &amp; Worst, Alerts and the morning notification use these numbers — the same for everyone</span>
           <span className="tf-saved">
             {targetsInfo.saving ? "Saving…" : targetsInfo.error ? <span className="bad-text">Not saved: {targetsInfo.error}</span>
-              : !targetsInfo.canEdit ? "🔒 Only the admin can change these" : targetsInfo.at ? `Saved · ${targetsInfo.by && targetsInfo.by !== "setup" ? targetsInfo.by + " · " : ""}${new Date(targetsInfo.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}` : ""}
+              : !canEditTargets ? <>🔒 Only the admin can change these · <button type="button" className="linkish" onClick={() => setPinBox({ open: true, value: "", busy: false, error: "" })}>🔓 Unlock with admin PIN</button></>
+              : targetsInfo.at ? `${adminPin && !targetsInfo.canEdit ? "🔓 Unlocked · " : ""}Saved · ${targetsInfo.by && targetsInfo.by !== "setup" ? targetsInfo.by + " · " : ""}${new Date(targetsInfo.at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}` : ""}
           </span>
         </div>
         <label className="target-field">
           <span className="tf-label">Target cost per lead</span>
           <span className="tf-input">
             <span>₹</span>
-            <input type="number" min={1} inputMode="numeric" disabled={!targetsInfo.canEdit} title={targetsInfo.canEdit ? undefined : "Only the admin can change this"} value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
+            <input type="number" min={1} inputMode="numeric" disabled={!canEditTargets} title={canEditTargets ? undefined : "Only the admin can change this"} value={settings.targetCpl} onChange={(e) => updateSettings({ ...settings, targetCpl: Number(e.target.value) || 0 })} />
           </span>
           <span className="tf-hint">
             <i className="dot-g" /> up to {money(settings.targetCpl)} <i className="dot-o" /> above <i className="dot-r" /> over {money(settings.targetCpl * 1.5)}
@@ -239,7 +251,7 @@ export default function Dashboard({ email }: { email: string }) {
           <span className="tf-label">Minimum spend to judge an ad</span>
           <span className="tf-input">
             <span>₹</span>
-            <input type="number" min={0} step={100} inputMode="numeric" disabled={!targetsInfo.canEdit} title={targetsInfo.canEdit ? undefined : "Only the admin can change this"} value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
+            <input type="number" min={0} step={100} inputMode="numeric" disabled={!canEditTargets} title={canEditTargets ? undefined : "Only the admin can change this"} value={settings.minSpend} onChange={(e) => updateSettings({ ...settings, minSpend: Number(e.target.value) || 0 })} />
           </span>
           <span className="tf-hint">Ads below this spend are not ranked yet</span>
         </label>
@@ -312,6 +324,20 @@ export default function Dashboard({ email }: { email: string }) {
           onCancel={() => setPending(null)}
           onConfirm={confirmAction}
         />
+      )}
+      {pinBox.open && (
+        <div className="modal-bg" onClick={pinBox.busy ? undefined : () => setPinBox((b) => ({ ...b, open: false }))}>
+          <form className="modal card" style={{ width: "min(380px, 100%)" }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); unlockWithPin(); }}>
+            <h3>🔓 Admin PIN</h3>
+            <p className="muted small">Enter the admin PIN to change the performance targets in this tab. Close the tab to lock again.</p>
+            <input type="password" inputMode="numeric" autoComplete="off" autoFocus value={pinBox.value} onChange={(e) => setPinBox((b) => ({ ...b, value: e.target.value }))} className="pin-input" />
+            {pinBox.error && <div className="error">{pinBox.error}</div>}
+            <div className="modal-btns">
+              <button type="button" className="btn" onClick={() => setPinBox((b) => ({ ...b, open: false }))} disabled={pinBox.busy}>Cancel</button>
+              <button className="btn primary" disabled={pinBox.busy || pinBox.value.trim().length < 4}>{pinBox.busy ? "Checking…" : "Unlock"}</button>
+            </div>
+          </form>
+        </div>
       )}
       {deleting && (
         <DeleteBox

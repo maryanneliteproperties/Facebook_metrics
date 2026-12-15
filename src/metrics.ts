@@ -95,6 +95,19 @@ export async function saveSharedTargets(s: Settings) {
   if (error) throw error;
 }
 
+// Admin PIN path (for a viewer who knows the PIN). The PIN is checked on the server; it is kept only in memory.
+async function adminCall(body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke("fb-metrics-admin", { body });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+export const checkAdminPin = (pin: string) => adminCall({ action: "check", pin });
+export const saveTargetsWithPin = (pin: string, s: Settings) => adminCall({ action: "set_targets", pin, target_cpl: s.targetCpl, min_spend: s.minSpend });
+
 export function saveSettings(s: Settings) {
   try {
     localStorage.setItem("fb-metrics-settings", JSON.stringify(s));

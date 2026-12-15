@@ -336,3 +336,5 @@ tbody tr:hover { background: #fbfaf6; }
 .tf-input input:disabled { background: transparent; color: var(--ink); cursor: not-allowed; }
 .linkish { background: none; border: 0; color: var(--grey); text-decoration: underline; cursor: pointer; font-size: 13px; padding: 4px 0; }
 .linkish:hover { color: var(--ink); }
+.pin-input { width: 100%; padding: 10px 12px; font-size: 18px; letter-spacing: 4px; border: 1px solid var(--line); border-radius: 8px; box-sizing: border-box; }
+.tf-saved .linkish { font-size: 11.5px; padding: 0; }
