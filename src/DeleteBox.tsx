@@ -182,13 +182,16 @@ export function CampaignManager() {
   const emptyCount = (list ?? []).filter((c) => c.ads === 0).length;
 
   return (
-    <section className="card">
+    <>
+    <section className="card camp-head-card">
       <div className="camp-head">
         <h3>Campaigns · Ad sets · Ads</h3>
         <input className="camp-search" placeholder="Search campaign…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="check"><input type="checkbox" checked={emptyOnly} onChange={(e) => setEmptyOnly(e.target.checked)} /> Empty campaigns only ({emptyCount})</label>
         <button className="btn small" onClick={load} title="Refresh">↻</button>
       </div>
+    </section>
+    <section className="card camp-table-card">
       {error && <div className="error">{error}</div>}
       {!list && !error && <div className="muted">Loading from Facebook…</div>}
       {list && (
@@ -285,5 +288,6 @@ export function CampaignManager() {
         </div>
       )}
     </section>
+    </>
   );
 }
