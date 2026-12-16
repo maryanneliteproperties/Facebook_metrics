@@ -69,7 +69,7 @@ export default function DeleteBox({ adId, adName, onClose, onDone }: {
         {info && (
           <>
             <p className="bad-text"><b>This cannot be undone.</b> Facebook has no restore option after delete. Past spend / leads reports stay in the dashboard.</p>
-            <label className="del-type">Type <b>DELETE</b> to confirm
+            <label className="del-type"><span>Type <b>DELETE</b> to confirm</span>
               <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" autoFocus />
             </label>
           </>
@@ -275,7 +275,7 @@ export function CampaignManager() {
             <p>{del.note}</p>
             {del.running && <p className="bad-text"><b>An ad in here is running right now.</b> Deleting stops it immediately.</p>}
             <p className="bad-text"><b>This cannot be undone.</b> Past spend / leads reports stay in the dashboard.</p>
-            <label className="del-type">Type <b>DELETE</b> to confirm
+            <label className="del-type"><span>Type <b>DELETE</b> to confirm</span>
               <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" autoFocus />
             </label>
             {delError && <div className="error">{delError}</div>}
