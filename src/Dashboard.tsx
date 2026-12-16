@@ -706,7 +706,7 @@ function ColumnGuide({ settings, stats }: { settings: Settings; stats: AdStats[]
   );
 }
 
-function Pager({ total, page, pages, pageSize, onPage, onSize }: { total: number; page: number; pages: number; pageSize: number; onPage: (p: number) => void; onSize: (n: number) => void }) {
+export function Pager({ total, page, pages, pageSize, onPage, onSize, sizes = [10, 25, 50, 100], noun = "ads" }: { total: number; page: number; pages: number; pageSize: number; onPage: (p: number) => void; onSize: (n: number) => void; sizes?: number[]; noun?: string }) {
   const from = total ? (page - 1) * pageSize + 1 : 0;
   const to = Math.min(page * pageSize, total);
   // Page numbers around the current page, with first/last and gaps.
@@ -720,10 +720,10 @@ function Pager({ total, page, pages, pageSize, onPage, onSize }: { total: number
       <label className="pager-size">
         Items per page
         <select value={pageSize} onChange={(e) => onSize(Number(e.target.value))}>
-          {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+          {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </label>
-      <span className="muted small">{from}–{to} of {total} ads</span>
+      <span className="muted small">{from}–{to} of {total} {noun}</span>
       <div className="pager-btns">
         <button className="btn" disabled={page <= 1} onClick={() => onPage(1)} aria-label="First page">«</button>
         <button className="btn" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>

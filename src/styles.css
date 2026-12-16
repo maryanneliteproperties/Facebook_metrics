@@ -360,3 +360,4 @@ th.sortable:hover .sort-ic { color: var(--ink); }
 .rc-name > div { line-height: 1.6; }
 .rc-name .lvl-tag { margin-right: 6px; }
 .rc-name .rc-date { margin-top: 2px; }
+.email-chip { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; background: #f2c23033; color: #6b5300; font-size: 12px; font-weight: 600; }

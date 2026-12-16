@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import DeleteBox, { CampaignManager, TrashIcon } from "./DeleteBox";
+import { Pager } from "./Dashboard";
 import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
 
 // ---------- API ----------
@@ -896,11 +897,24 @@ export function BuildHistory() {
   }
 
   useEffect(() => {
-    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(10).then(({ data }) => {
+    supabase.from("fb_ad_builds").select("id,kind,by_email,ad_id,ok,error,created_at").order("created_at", { ascending: false }).limit(500).then(({ data }) => {
       setRows(data ?? []);
-      refreshStatus((data ?? []).map((r: any) => r.ad_id).filter(Boolean));
     });
   }, []);
+
+  // Pagination (default 5 per page). Facebook names / status are fetched only for the rows on screen.
+  const [pageSize, setPageSize] = useState<number>(() => { try { return Number(localStorage.getItem("fb-metrics-recent-size")) || 5; } catch { return 5; } });
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const current = Math.min(page, pages);
+  const pageRows = rows.slice((current - 1) * pageSize, current * pageSize);
+  useEffect(() => {
+    const ids = pageRows.map((r: any) => r.ad_id).filter((id: string) => id && !status[id]);
+    if (ids.length) refreshStatus(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, current, pageSize]);
+  function changeSize(n: number) { setPageSize(n); setPage(1); try { localStorage.setItem("fb-metrics-recent-size", String(n)); } catch { /* ignore */ } }
+  const pager = rows.length > 0 && <Pager total={rows.length} page={current} pages={pages} pageSize={pageSize} onPage={setPage} onSize={changeSize} sizes={[5, 10, 25, 50, 100]} noun="items" />;
 
   async function act(adId: string, action: "pause" | "resume") {
     const text = action === "pause"
@@ -920,15 +934,16 @@ export function BuildHistory() {
     <section className="card">
       <div className="camp-head">
         <h3>Recently created</h3>
-        <button className="btn small" onClick={() => refreshStatus(rows.map((r: any) => r.ad_id).filter(Boolean))} title="Refresh status">↻</button>
+        <button className="btn small" onClick={() => refreshStatus(pageRows.map((r: any) => r.ad_id).filter(Boolean))} title="Refresh status">↻</button>
       </div>
       {!rows.length && <div className="muted">No ads created from this site yet.</div>}
+      {pager}
       {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       <div className="table-wrap">
         <table>
           <thead><tr><th>Name</th><th>Created</th><th>Result</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>
-            {rows.map((r) => {
+            {pageRows.map((r) => {
               const st = r.ad_id ? status[r.ad_id] : undefined;
               const view = st ? liveView(st) : null;
               const what = r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)"
@@ -949,7 +964,7 @@ export function BuildHistory() {
                   </td>
                   <td style={{ whiteSpace: "normal" }}>
                     <div>{what}</div>
-                    <div className="muted small">by {r.by_email}</div>
+                    <span className="email-chip">{r.by_email}</span>
                   </td>
                   <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
                     {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
@@ -966,6 +981,7 @@ export function BuildHistory() {
           </tbody>
         </table>
       </div>
+      {pager}
       {del && (
         <DeleteBox adId={del.id} adName={del.name} onClose={() => setDel(null)}
           onDone={(text) => { setDel(null); setMsg(text); refreshStatus([del.id]); }} />
