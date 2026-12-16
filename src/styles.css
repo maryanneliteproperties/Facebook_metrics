@@ -350,3 +350,5 @@ tbody tr:hover { background: #fbfaf6; }
 .create-left .publish-box > p { flex-basis: 100%; margin: 0; }
 .confirm-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; font-size: 14px; }
 .confirm-list > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; }
+.result-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.result-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

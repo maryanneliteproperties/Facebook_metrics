@@ -820,7 +820,19 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
 
   return (
     <section className="card builder">
-      <button className="btn small" onClick={onDone} style={{ marginBottom: 10 }}>← Back</button>
+      <div className="result-bar">
+        <button className="btn small" onClick={onDone}>← Back</button>
+        <div className="result-actions">
+          {live ? (
+            <button className="btn" onClick={onDone}>Done</button>
+          ) : (
+            <>
+              <button className="btn primary" onClick={() => setConfirm(true)}>🚀 Publish (go live)</button>
+              <button className="btn" onClick={onDone}>Keep it paused & go back</button>
+            </>
+          )}
+        </div>
+      </div>
       <div className="row-between">
         <h3 style={{ margin: 0 }}>{live ? "🚀 Ad is live" : "✅ Created (paused)"}</h3>
         <a className="btn" href={adsManagerUrl(built.ad_id)} target="_blank" rel="noreferrer">Open in Ads Manager ↗</a>
@@ -835,22 +847,12 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
           </div>
           {src ? <iframe title="Ad preview" src={src} className="preview" /> : <div className="preview ph">{err ? "No preview" : "Loading preview…"}</div>}
         </div>
-        <div className="publish-box">
-          {live ? (
-            <>
-              <p>The ad starts running once Facebook finishes its review (usually 15 minutes to 24 hours). Status now: <b>{live.replace(/_/g, " ").toLowerCase()}</b>.</p>
-              <button className="btn" onClick={onDone}>Done</button>
-            </>
-          ) : (
-            <>
-              <p>If the preview looks right, press <b>Publish</b>. The ad, ad set and campaign are turned ON and start spending as per the budget.</p>
-              <button className="btn primary" onClick={() => setConfirm(true)}>🚀 Publish (go live)</button>
-              <button className="btn" onClick={onDone}>Keep it paused & go back</button>
-              <p className="muted small">You can publish it later from <b>Recently Created</b>.</p>
-            </>
-          )}
-          {err && <div className="error">{err}</div>}
-        </div>
+        {(live || err) && (
+          <div className="publish-box">
+            {live && <p>The ad starts running once Facebook finishes its review (usually 15 minutes to 24 hours). Status now: <b>{live.replace(/_/g, " ").toLowerCase()}</b>.</p>}
+            {err && <div className="error">{err}</div>}
+          </div>
+        )}
       </div>
       {confirm && (
         <div className="modal-bg" onClick={busy ? undefined : () => setConfirm(false)}>
