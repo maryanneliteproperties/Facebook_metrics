@@ -345,6 +345,7 @@ export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onCha
           <CampaignManager />
         </div>
       </div>
+      <div style={{ marginTop: 16 }}><BuildHistory /></div>
     </>
   );
 }
@@ -868,7 +869,7 @@ function Result({ built, onDone, onChanged }: { built: Built; onDone: () => void
   );
 }
 
-type LiveStatus = { status: string; effective_status: string; adset_status: string | null; campaign_status: string | null };
+type LiveStatus = { name?: string | null; adset_name?: string | null; campaign_name?: string | null; status: string; effective_status: string; adset_status: string | null; campaign_status: string | null };
 
 function liveView(st: LiveStatus): { label: string; tone: string; action: "pause" | "resume" | null } {
   const eff = st.effective_status;
@@ -925,16 +926,31 @@ export function BuildHistory() {
       {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>When</th><th>What</th><th>By</th><th>Result</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>Name</th><th>Created</th><th>Result</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>
             {rows.map((r) => {
               const st = r.ad_id ? status[r.ad_id] : undefined;
               const view = st ? liveView(st) : null;
+              const what = r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)"
+                : r.kind === "add_ad" ? "New ad in ad set" : r.kind === "add_adset" ? "New ad set in campaign" : r.kind === "duplicate" ? "Duplicate" : r.kind;
               return (
                 <tr key={r.id}>
-                  <td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                  <td>{r.kind === "create" ? "New campaign" : r.kind === "duplicate_adset" ? "Duplicate (new campaign)" : r.kind === "duplicate_ad" ? "Duplicate (ad)" : r.kind === "add_ad" ? "New ad in ad set" : r.kind === "add_adset" ? "New ad set in campaign" : r.kind}</td>
-                  <td>{r.by_email}</td>
+                  <td className="name rc-name" style={{ whiteSpace: "normal" }}>
+                    {r.ok && r.ad_id ? (
+                      st ? (
+                        <>
+                          <div><span className="lvl-tag">Campaign</span>{st.campaign_name ?? "—"}</div>
+                          <div><span className="lvl-tag">Ad set</span>{st.adset_name ?? "—"}</div>
+                          <div><span className="lvl-tag">Ad</span>{st.name ?? "—"}</div>
+                        </>
+                      ) : <div className="muted">Loading names…</div>
+                    ) : <div className="muted">Not created</div>}
+                    <div className="muted small rc-date">{new Date(r.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}</div>
+                  </td>
+                  <td style={{ whiteSpace: "normal" }}>
+                    <div>{what}</div>
+                    <div className="muted small">by {r.by_email}</div>
+                  </td>
                   <td className={r.ok ? "good-text" : "bad-text"} style={{ whiteSpace: "normal" }}>
                     {r.ok ? (r.ad_id ? <a href={adsManagerUrl(r.ad_id)} target="_blank" rel="noreferrer">Ad {r.ad_id} ↗</a> : "ok") : r.error}
                   </td>
@@ -942,7 +958,7 @@ export function BuildHistory() {
                   <td style={{ whiteSpace: "nowrap" }}>
                     {view?.action === "pause" && <button className="btn small act pause" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "pause")}>⏸ Pause</button>}
                     {view?.action === "resume" && <button className="btn small act resume" disabled={busy === r.ad_id} onClick={() => act(r.ad_id, "resume")}>🚀 Go live</button>}
-                    {view && view.action !== null && <> <button className="btn small icon-btn del-btn" title="Delete" onClick={() => setDel({ id: r.ad_id, name: `Ad ${r.ad_id}` })}><TrashIcon /></button></>}
+                    {view && view.action !== null && <> <button className="btn small icon-btn del-btn" title="Delete" onClick={() => setDel({ id: r.ad_id, name: st?.name ?? `Ad ${r.ad_id}` })}><TrashIcon /></button></>}
                   </td>
                 </tr>
               );

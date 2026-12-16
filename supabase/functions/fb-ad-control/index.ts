@@ -56,8 +56,9 @@ Deno.serve(async (request) => {
     try {
       const ads: Record<string, unknown> = {};
       await Promise.all(ids.map(async (id: string) => {
-        const a = await graph(id, "GET", { fields: "status,effective_status,adset{status},campaign{status}" }).catch(() => null);
-        if (a) ads[id] = { status: a.status, effective_status: a.effective_status, adset_status: a.adset?.status ?? null, campaign_status: a.campaign?.status ?? null };
+        const a = await graph(id, "GET", { fields: "name,status,effective_status,adset{name,status},campaign{name,status}" }).catch(() => null);
+        if (a) ads[id] = { name: a.name ?? null, adset_name: a.adset?.name ?? null, campaign_name: a.campaign?.name ?? null,
+          status: a.status, effective_status: a.effective_status, adset_status: a.adset?.status ?? null, campaign_status: a.campaign?.status ?? null };
       }));
       return json(200, { ads });
     } catch (error) {

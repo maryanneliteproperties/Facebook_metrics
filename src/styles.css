@@ -357,3 +357,6 @@ th.sortable .sort-ic { margin-left: 4px; font-size: 11px; color: #c4bfae; }
 th.sortable.on { color: var(--ink); }
 th.sortable.on .sort-ic { color: var(--ink); font-size: 12px; }
 th.sortable:hover .sort-ic { color: var(--ink); }
+.rc-name > div { line-height: 1.6; }
+.rc-name .lvl-tag { margin-right: 6px; }
+.rc-name .rc-date { margin-top: 2px; }

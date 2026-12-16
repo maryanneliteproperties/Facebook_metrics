@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "./supabase";
 import { Logo } from "./App";
-import CreateAd, { BuildHistory } from "./CreateAd";
+import CreateAd from "./CreateAd";
 import DeleteBox, { TrashIcon } from "./DeleteBox";
 import {
   type AdStats, type AdAction, type ActionLog, availableAction, runAdAction, loadActions, type DailyRow, type AdInfo, type CrmRow, type Settings, type Totals,
@@ -10,7 +10,7 @@ import {
   dayLabel, emptyTotals, holdRate, hookRate, isVideoAd, istToday, loadData, loadSettings, loadSharedTargets, money, pct, saveSettings, saveSharedTargets, checkAdminPin, saveTargetsWithPin,
 } from "./metrics";
 
-type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "recent" | "activity";
+type Tab = "overview" | "ads" | "best" | "alerts" | "create" | "activity";
 // Date presets in IST. Weeks start on Monday.
 const weekStart = (iso: string) => addDays(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
 const monthStart = (iso: string) => iso.slice(0, 8) + "01";
@@ -288,7 +288,6 @@ export default function Dashboard({ email }: { email: string }) {
           ["best", "Best & Worst"],
           ["alerts", `Alerts${alerts.length ? ` (${alerts.length})` : ""}`],
           ["create", "＋ Manage Ads"],
-          ["recent", "Recently Created"],
           ["activity", "Activity Log"],
         ] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
@@ -309,7 +308,6 @@ export default function Dashboard({ email }: { email: string }) {
           {tab === "best" && <BestWorst stats={stats} settings={settings} actions={actions} />}
           {tab === "alerts" && <Alerts alerts={alerts} />}
           {tab === "create" && <CreateAd stats={allStats} onChanged={load} />}
-          {tab === "recent" && <BuildHistory />}
           {tab === "activity" && <RecentActions actions={actions} />}
         </main>
       )}
