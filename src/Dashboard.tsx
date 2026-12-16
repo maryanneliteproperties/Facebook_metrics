@@ -478,6 +478,15 @@ function Overview({ totals, series, stats, settings }: { totals: Totals; series:
     }
     return [...m.values()].sort((a, b) => b.spend - a.spend);
   }, [stats]);
+  const [campSort, setCampSort] = useState<SortState>({ key: "spend", dir: -1 });
+  const campRows = useMemo(() => {
+    type R = (typeof byCampaign)[number];
+    const get: Record<string, (r: R) => number | string | null> = {
+      name: (r) => r.name, ads: (r) => r.ads, spend: (r) => r.spend, leads: (r) => r.leads, cpl: (r) => cpl(r), ctr: (r) => ctr(r),
+      crm: (r) => r.crm_leads, visits: (r) => r.site_visits,
+    };
+    return [...byCampaign].sort(compareBy(get[campSort.key] ?? get.spend, campSort.dir));
+  }, [byCampaign, campSort]);
 
   return (
     <>
@@ -517,10 +526,19 @@ function Overview({ totals, series, stats, settings }: { totals: Totals; series:
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Campaign</th><th>Ads</th><th>Spend</th><th>Leads</th><th>CPL</th><th>CTR</th><th>CRM leads</th><th>Site visits</th></tr>
+              <tr>
+                <SortTh k="name" label="Campaign" sort={campSort} setSort={setCampSort} text />
+                <SortTh k="ads" label="Ads" sort={campSort} setSort={setCampSort} />
+                <SortTh k="spend" label="Spend" sort={campSort} setSort={setCampSort} />
+                <SortTh k="leads" label="Leads" sort={campSort} setSort={setCampSort} />
+                <SortTh k="cpl" label="CPL" sort={campSort} setSort={setCampSort} />
+                <SortTh k="ctr" label="CTR" sort={campSort} setSort={setCampSort} />
+                <SortTh k="crm" label="CRM leads" sort={campSort} setSort={setCampSort} />
+                <SortTh k="visits" label="Site visits" sort={campSort} setSort={setCampSort} />
+              </tr>
             </thead>
             <tbody>
-              {byCampaign.map((r) => (
+              {campRows.map((r) => (
                 <tr key={r.name}>
                   <td className="name">{r.name}</td>
                   <td>{r.ads}</td>
@@ -539,6 +557,29 @@ function Overview({ totals, series, stats, settings }: { totals: Totals; series:
       </section>
     </>
   );
+}
+
+// Clickable column header: ↕ when not sorted, ↓ / ↑ when it is. First click sorts high-to-low (A-Z for text).
+type SortState = { key: string; dir: 1 | -1 };
+function SortTh({ k, label, sort, setSort, text = false, align }: { k: string; label: string; sort: SortState; setSort: (f: (s: SortState) => SortState) => void; text?: boolean; align?: "left" | "right" }) {
+  const on = sort.key === k;
+  return (
+    <th className={"sortable" + (on ? " on" : "")} style={align ? { textAlign: align } : undefined}
+      onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? (s.dir === 1 ? -1 : 1) : text ? 1 : -1 }))}
+      title="Click to sort">
+      {label}<span className="sort-ic">{on ? (sort.dir === -1 ? "↓" : "↑") : "↕"}</span>
+    </th>
+  );
+}
+function compareBy<T>(get: (r: T) => number | string | null | undefined, dir: 1 | -1) {
+  return (a: T, b: T) => {
+    const x = get(a), y = get(b);
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    if (typeof x === "string" || typeof y === "string") return String(x).localeCompare(String(y), "en", { numeric: true, sensitivity: "base" }) * dir;
+    return ((x as number) - (y as number)) * dir;
+  };
 }
 
 const cplTone = (v: number | null, s: Settings) => (v == null ? "" : Math.round(v) <= s.targetCpl ? "good-text" : v > s.targetCpl * 1.5 ? "bad-text" : "warn-text");
@@ -562,22 +603,16 @@ const cols: Col[] = [
 ];
 
 function AdsTable({ stats }: { stats: AdStats[] }) {
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "spend", dir: -1 });
+  const [sort, setSort] = useState<SortState>({ key: "spend", dir: -1 });
   const [q, setQ] = useState("");
   const [pageSize, setPageSize] = useState<number>(() => {
     try { return Number(localStorage.getItem("fb-metrics-page-size-v2")) || 10; } catch { return 10; }
   });
   const [page, setPage] = useState(1);
   const rows = useMemo(() => {
-    const col = cols.find((c) => c.key === sort.key)!;
     const filtered = stats.filter((s) => !q || (s.name + " " + s.campaign + " " + s.adset).toLowerCase().includes(q.toLowerCase()));
-    return filtered.sort((a, b) => {
-      const x = col.get(a), y = col.get(b);
-      if (x == null && y == null) return 0;
-      if (x == null) return 1;
-      if (y == null) return -1;
-      return (x - y) * sort.dir;
-    });
+    const get = sort.key === "name" ? (s: AdStats) => s.name : (cols.find((c) => c.key === sort.key) ?? cols[0]).get;
+    return [...filtered].sort(compareBy(get, sort.dir));
   }, [stats, sort, q]);
 
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -602,12 +637,8 @@ function AdsTable({ stats }: { stats: AdStats[] }) {
         <table>
           <thead>
             <tr>
-              <th>Ad</th>
-              {cols.map((c) => (
-                <th key={c.key} className="sortable" onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : -1 }))}>
-                  {c.label}{sort.key === c.key ? (sort.dir === -1 ? " ↓" : " ↑") : ""}
-                </th>
-              ))}
+              <SortTh k="name" label="Ad" sort={sort} setSort={setSort} text />
+              {cols.map((c) => <SortTh key={c.key} k={c.key} label={c.label} sort={sort} setSort={setSort} />)}
               <th>Action</th>
             </tr>
           </thead>

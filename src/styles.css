@@ -352,3 +352,8 @@ tbody tr:hover { background: #fbfaf6; }
 .confirm-list > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; }
 .result-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .result-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+th.sortable { white-space: nowrap; }
+th.sortable .sort-ic { margin-left: 4px; font-size: 11px; color: #c4bfae; }
+th.sortable.on { color: var(--ink); }
+th.sortable.on .sort-ic { color: var(--ink); font-size: 12px; }
+th.sortable:hover .sort-ic { color: var(--ink); }
