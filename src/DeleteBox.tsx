@@ -189,8 +189,6 @@ export function CampaignManager() {
         <label className="check"><input type="checkbox" checked={emptyOnly} onChange={(e) => setEmptyOnly(e.target.checked)} /> Empty campaigns only ({emptyCount})</label>
         <button className="btn small" onClick={load} title="Refresh">↻</button>
       </div>
-      <p className="muted small" style={{ marginTop: 0 }}>Click a campaign to see its ad sets and ads. Use the pencil to edit and the red bin to delete any row on its own.</p>
-      {msg && <div className="muted small" style={{ marginBottom: 8 }}>{msg}</div>}
       {error && <div className="error">{error}</div>}
       {!list && !error && <div className="muted">Loading from Facebook…</div>}
       {list && (

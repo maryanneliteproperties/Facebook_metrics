@@ -325,7 +325,6 @@ export default function CreateAd({ stats, onChanged }: { stats: AdStats[]; onCha
             <div className="row-between">
               <div>
                 <h3 style={{ margin: 0 }}>Create a lead ad</h3>
-                <div className="muted small">Page: <b>{opts.page.name}</b> · Ellaam <b>PAUSED</b>-aa create aagum. Preview paathu Publish pannunga.</div>
               </div>
               <div className="seg">
                 <button className={mode === "duplicate" ? "on" : ""} onClick={() => { setMode("duplicate"); setBuilt(null); }}>⧉ Duplicate best ad</button>
@@ -458,7 +457,6 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
         {level === "adset" && <label>Campaign name<input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} /></label>}
         {level === "adset" && <label>Daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>}
       </div>
-      {level === "adset" && <p className="muted small">Facebook API pazhaya "Quality lead" campaign-ukkulla pudhu ad set poda vidaadhu, adhanaala pudhu campaign-aa create aagum (Leads goal). Pazhaya campaign maaraadhu.</p>}
 
       <label className="check" style={{ marginTop: 12 }}>
         <input type="checkbox" checked={changeCreative} onChange={(e) => setChangeCreative(e.target.checked)} /> Pudhu image / video / text podanum
