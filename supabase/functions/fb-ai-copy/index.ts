@@ -1,5 +1,6 @@
 // Writes Tamil lead-ad copy with Gemini, using the account's own best ads as style examples.
 // POST {project, price?, points?, angle?, notes?} -> {variants: [{angle, primary_text, headline, description}], examples: n}
+// POST {action: "names", level: "campaign" | "adset", project, context?} -> {names: [3]}
 // Caller: a signed-in dashboard viewer. Secrets: GEMINI_API_KEY; FB_ADS_ACCESS_TOKEN or META_PAGE_ACCESS_TOKEN (to read the example ads' text).
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
@@ -70,6 +71,35 @@ Deno.serve(async (request) => {
   const input = await request.json().catch(() => ({}));
   const project = str(input?.project, 200);
   if (!project) return json(400, { error: "Enter the project / location" });
+
+  // Name suggestions for a campaign or an ad set (English, short, easy to find in Ads Manager).
+  if (input?.action === "names") {
+    const level = input?.level === "adset" ? "ad set" : "campaign";
+    const context = str(input?.context, 600);
+    const month = new Date(Date.now() + 5.5 * 3600000).toLocaleString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+    const p = `Suggest 3 short names for a Facebook ${level} of Mary Ann Elite Properties (land sales, Madurai).
+Project / location: ${project}
+${context ? `Details: ${context}
+` : ""}Month: ${month}
+Rules: English (place names in English letters), at most 45 characters, no emoji, words separated by " - ".
+${level === "campaign" ? "Pattern idea: <Project / place> - <what is sold or the offer> - <Mon YYYY>." : "Pattern idea: <place + radius> - <age range> - <audience or angle>. Use the details given; do not invent targeting."}
+Return JSON only: {"names":["...","...","..."]}`;
+    for (const model of MODELS) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: p }] }], generationConfig: { temperature: 0.7, responseMimeType: "application/json" } }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) break; continue; }
+        const text = b?.candidates?.[0]?.content?.parts?.map((x: any) => x.text ?? "").join("") ?? "";
+        const names = (JSON.parse(text.replace(/^```(json)?|```$/g, "").trim())?.names ?? []).map((n: unknown) => str(n, 80)).filter(Boolean).slice(0, 3);
+        if (names.length) return json(200, { names });
+      } catch { /* next model */ }
+    }
+    return json(502, { error: "AI could not suggest names right now." });
+  }
   const price = str(input?.price, 300), points = str(input?.points, 1200), notes = str(input?.notes, 600);
   const angle = ANGLES[String(input?.angle)] ? String(input.angle) : "mix";
 

@@ -375,3 +375,12 @@ th.sortable:hover .sort-ic { color: var(--ink); }
 /* Checkboxes and radios inside forms keep their own size (not stretched to the field width). */
 .grid-form input[type="checkbox"], .grid-form input[type="radio"] { width: auto; flex: 0 0 auto; margin: 2px 0 0; }
 .grid-form label.check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+.ai-name-btn { align-self: flex-start; font-size: 12.5px; text-decoration: none; color: #8a6400; font-weight: 600; }
+.ai-names { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.ai-names-row { display: flex; gap: 6px; }
+.ai-names-row input { flex: 1; min-width: 0; }
+.ai-name-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-name-chips .chip { border: 1px solid #f2c230; background: #fffaf0; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
+.ai-name-chips .chip:hover { background: #f2c230; }
+.ai-img-wrap { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.ai-canvas { width: 100%; max-width: 520px; height: auto; border-radius: 8px; border: 1px solid var(--line); align-self: center; }

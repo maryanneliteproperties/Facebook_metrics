@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import DeleteBox, { CampaignManager, TrashIcon } from "./DeleteBox";
 import { Pager } from "./Dashboard";
+import { AiImagePanel } from "./AiImage";
 import { type AdStats, cpl, ctr, money, count, pct, runAdAction } from "./metrics";
 
 // ---------- API ----------
@@ -455,8 +456,8 @@ function Duplicate({ stats, forms, onBuilt }: { stats: AdStats[]; forms: Form[];
       </div>
       <div className="grid-form">
         <label>Ad name<input value={adName} onChange={(e) => setAdName(e.target.value)} /></label>
-        {level === "adset" && <label>Ad set name<input value={adsetName} onChange={(e) => setAdsetName(e.target.value)} /></label>}
-        {level === "adset" && <label>Campaign name<input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} /></label>}
+        {level === "adset" && <label>Ad set name<input value={adsetName} onChange={(e) => setAdsetName(e.target.value)} /><AiNames level="adset" onPick={setAdsetName} /></label>}
+        {level === "adset" && <label>Campaign name<input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} /><AiNames level="campaign" onPick={setCampaignName} /></label>}
         {level === "adset" && <label>Daily budget (₹)<input type="number" min={100} value={budget} onChange={(e) => setBudget(e.target.value)} /></label>}
       </div>
 
@@ -537,7 +538,8 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
 
       {step === 1 && (
         <div className="grid-form">
-          <label>Campaign name<input value={campaign.name} placeholder="eg. Velavan Nagar - Dec 2026" onChange={(e) => setCampaign({ ...campaign, name: e.target.value })} /></label>
+          <label>Campaign name<input value={campaign.name} placeholder="eg. Velavan Nagar - Dec 2026" onChange={(e) => setCampaign({ ...campaign, name: e.target.value })} />
+            <AiNames level="campaign" onPick={(n) => setCampaign({ ...campaign, name: n })} /></label>
           <label>Daily budget (₹)<input type="number" min={100} value={campaign.daily_budget} onChange={(e) => setCampaign({ ...campaign, daily_budget: e.target.value })} />
             <small className="muted">Campaign budget (CBO) — unga matha campaigns maadhiri-ye. Naal-ku ivlo varai spend aagum.</small></label>
           <label className="check span2">
@@ -593,7 +595,9 @@ function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onCha
   const set = (p: Partial<AdsetForm>) => onChange({ ...value, ...p });
   return (
         <div className="grid-form">
-          <label className="span2">Ad set name<input value={value.name} placeholder={placeholder} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label className="span2">Ad set name<input value={value.name} placeholder={placeholder} onChange={(e) => set({ name: e.target.value })} />
+            <AiNames level="adset" onPick={(n) => set({ name: n })}
+              context={[value.cities.map((g) => `${g.name}${g.type === "city" ? ` +${g.radius ?? 25} km` : ""}`).join(", "), value.countries.join(", "), `age ${value.age_min}-${value.age_max}`, value.gender !== "all" ? value.gender : "", value.interests.map((i) => i.name).join(", ")].filter(Boolean).join("; ")} /></label>
           <div className="span2">
             <div className="lbl">Locations</div>
             <GeoPicker value={value.cities} onChange={(cities) => set({ cities })} />
@@ -625,6 +629,40 @@ function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onCha
 }
 
 // ---------- creative editor ----------
+// ---------- AI name suggestions ----------
+function AiNames({ level, context, onPick }: { level: "campaign" | "adset"; context?: string; onPick: (n: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [project, setProject] = useState(() => { try { return JSON.parse(localStorage.getItem("fb-metrics-ai-input") || "{}").project ?? ""; } catch { return ""; } });
+  const [names, setNames] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true); setError("");
+    try {
+      const prev = JSON.parse(localStorage.getItem("fb-metrics-ai-input") || "{}");
+      localStorage.setItem("fb-metrics-ai-input", JSON.stringify({ angle: "mix", ...prev, project }));
+    } catch { /* ignore */ }
+    const { data, error } = await supabase.functions.invoke("fb-ai-copy", { body: { action: "names", level, project, context } });
+    let msg = error?.message ?? "";
+    if (error) { try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ } }
+    setBusy(false);
+    if (error) return setError(msg);
+    setNames(data?.names ?? []);
+  }
+  if (!open) return <button type="button" className="linkish ai-name-btn" onClick={() => setOpen(true)}>✨ Suggest name</button>;
+  return (
+    <div className="ai-names">
+      <div className="ai-names-row">
+        <input value={project} placeholder="Project / location, eg. Poonjuthi Melur farm land" onChange={(e) => setProject(e.target.value)} />
+        <button type="button" className="btn small primary" disabled={busy || !project.trim()} onClick={go}>{busy ? "…" : names.length ? "↻" : "Suggest"}</button>
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>✕</button>
+      </div>
+      {error && <div className="error small">{error}</div>}
+      {!!names.length && <div className="ai-name-chips">{names.map((n) => <button type="button" key={n} className="chip" onClick={() => { onPick(n); setOpen(false); }}>{n}</button>)}</div>}
+    </div>
+  );
+}
+
 // ---------- AI copy (Gemini via fb-ai-copy) ----------
 type AiVariant = { angle: string; primary_text: string; headline: string; description: string; warning?: string };
 function AiCopyPanel({ onUse }: { onUse: (v: AiVariant) => void }) {
@@ -749,6 +787,10 @@ function CreativeEditor({ value, onChange, forms }: { value: Creative; onChange:
             {value.image_url ? <img src={value.image_url} alt="" className="media-prev" referrerPolicy="no-referrer" /> : value.image_hash ? <div className="media-prev ph">Existing image</div> : null}
             <label className="btn upload">{value.image_hash ? "Change image" : "Upload image"}<input type="file" accept="image/*" hidden onChange={async (e) => {
               const f = e.target.files?.[0]; if (!f) return; const r = await uploadImage(f); if (r) set({ image_hash: r.hash, image_url: r.url }); }} /></label>
+            <AiImagePanel
+              upload={(base64, name) => builder<{ hash: string; url: string | null }>("upload_image", { name, base64 })}
+              onUse={(hash, url) => set({ image_hash: hash, image_url: url })}
+              hint={(() => { try { return JSON.parse(localStorage.getItem("fb-metrics-ai-input") || "{}"); } catch { return {}; } })()} />
             <small className="muted">1080×1080 (square) or 1080×1350. JPG / PNG.</small>
           </>
         )}
