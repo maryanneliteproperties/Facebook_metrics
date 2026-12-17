@@ -542,7 +542,7 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
             <small className="muted">Campaign budget (CBO) — unga matha campaigns maadhiri-ye. Naal-ku ivlo varai spend aagum.</small></label>
           <label className="check span2">
             <input type="checkbox" checked={campaign.housing} onChange={(e) => setCampaign({ ...campaign, housing: e.target.checked })} />
-            <span>Housing special ad category <small className="muted">— US / Canada / Europe target panna mattum kattaayam. India / Gulf-ku venaam.</small></span>
+            <span>Housing special ad category <small className="muted">— needed only when targeting the US, Canada or Europe; not for India / Gulf</small></span>
           </label>
           <div className="span2 muted small">Objective: <b>Leads (Instant form)</b> · Status: <b>Paused</b></div>
         </div>
