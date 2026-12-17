@@ -625,6 +625,74 @@ function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onCha
 }
 
 // ---------- creative editor ----------
+// ---------- AI copy (Gemini via fb-ai-copy) ----------
+type AiVariant = { angle: string; primary_text: string; headline: string; description: string; warning?: string };
+function AiCopyPanel({ onUse }: { onUse: (v: AiVariant) => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("fb-metrics-ai-input") || "") as Record<string, string>; } catch { return { project: "", price: "", points: "", angle: "mix", notes: "" }; }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [out, setOut] = useState<{ variants: AiVariant[]; examples: number } | null>(null);
+  const set = (k: string, v: string) => setF((x) => { const n = { ...x, [k]: v }; try { localStorage.setItem("fb-metrics-ai-input", JSON.stringify(n)); } catch { /* ignore */ } return n; });
+
+  async function generate() {
+    setBusy(true); setError("");
+    const { data, error } = await supabase.functions.invoke("fb-ai-copy", { body: f });
+    let msg = error?.message ?? "";
+    if (error) { try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ } }
+    setBusy(false);
+    if (error) return setError(msg);
+    setOut(data);
+  }
+
+  if (!open) return <button type="button" className="btn small ai-btn span2" onClick={() => setOpen(true)}>✨ Write the text with AI</button>;
+  return (
+    <div className="ai-panel span2">
+      <div className="camp-head">
+        <b>✨ AI ad text</b>
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>✕</button>
+      </div>
+      <div className="grid-form">
+        <label className="span2">Project / location *<input value={f.project ?? ""} placeholder="eg. Poonjuthi, Melur – 25 cent farmland with farmhouse" onChange={(e) => set("project", e.target.value)} /></label>
+        <label>Price / offer<input value={f.price ?? ""} placeholder="eg. 1 cent ₹60,000 · total ₹15 lakh" onChange={(e) => set("price", e.target.value)} /></label>
+        <label>Angle
+          <select value={f.angle ?? "mix"} onChange={(e) => set("angle", e.target.value)}>
+            <option value="mix">Mix (price · lifestyle · NRI)</option>
+            <option value="price">Price / value</option>
+            <option value="lifestyle">Lifestyle / family</option>
+            <option value="nri">NRI (abroad)</option>
+            <option value="investment">Investment</option>
+          </select>
+        </label>
+        <label className="span2">Key points (only true facts)<textarea rows={3} value={f.points ?? ""} placeholder={"eg. Farmhouse ready, coconut trees, 12 ft road, DTCP approved"} onChange={(e) => set("points", e.target.value)} /></label>
+        <label className="span2">Extra notes (optional)<input value={f.notes ?? ""} placeholder="eg. site visit this Sunday, EMI available" onChange={(e) => set("notes", e.target.value)} /></label>
+      </div>
+      <p className="muted small">The AI uses only these facts, in the style of your lowest-CPL ads. Always read it before publishing.</p>
+      {error && <div className="error">{error}</div>}
+      <div className="modal-btns" style={{ marginTop: 6 }}>
+        <button type="button" className="btn primary" disabled={busy || !(f.project ?? "").trim()} onClick={generate}>{busy ? "Writing… (10–20 s)" : out ? "↻ Write 3 new versions" : "Write 3 versions"}</button>
+      </div>
+      {out && (
+        <div className="ai-variants">
+          {out.variants.map((v, i) => (
+            <div key={i} className="ai-variant">
+              <div className="row-between"><span className="lvl-tag">{v.angle || `Version ${i + 1}`}</span>
+                <button type="button" className="btn small primary" onClick={() => onUse(v)}>Use this</button></div>
+              {v.warning && <div className="warn-text small">⚠ {v.warning}</div>}
+              <div className="ai-text">{v.primary_text}</div>
+              <div className="small"><b>Headline:</b> {v.headline}</div>
+              <div className="small muted"><b>Description:</b> {v.description}</div>
+            </div>
+          ))}
+          <div className="muted small">Style learnt from {out.examples} of your best ads.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CreativeEditor({ value, onChange, forms }: { value: Creative; onChange: (c: Creative) => void; forms: Form[] }) {
   const set = (p: Partial<Creative>) => onChange({ ...value, ...p });
   const [uploading, setUploading] = useState("");
@@ -714,6 +782,7 @@ function CreativeEditor({ value, onChange, forms }: { value: Creative; onChange:
         {upErr && <div className="error">{upErr}</div>}
       </div>
 
+      <AiCopyPanel onUse={(v) => set({ message: v.primary_text, headline: v.headline.slice(0, 120), description: v.description.slice(0, 200) })} />
       <label className="span2">Primary text<textarea rows={6} value={value.message} placeholder="🏡 மதுரையில் ... &#10;📞 88382 86576 & 96762 22700" onChange={(e) => set({ message: e.target.value })} />
         <small className="muted">{value.message.length} / 2200. Mudhal 125 letters dhaan "See more"-ku munnaadi theriyum.</small></label>
       <label>Headline<input value={value.headline} maxLength={120} placeholder="eg. 1 cent ₹2 lakh only" onChange={(e) => set({ headline: e.target.value })} /></label>

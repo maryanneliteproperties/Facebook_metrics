@@ -366,3 +366,8 @@ th.sortable:hover .sort-ic { color: var(--ink); }
 .create-right > .card { position: static; max-height: none; overflow: visible; }
 .create-right > .camp-head-card .camp-head { margin-bottom: 0; }
 .create-right > .camp-table-card { max-height: calc(100vh - 120px); overflow: auto; scrollbar-gutter: stable; }
+.ai-btn { justify-self: start; background: #f2c23022; border-color: #f2c230; font-weight: 600; }
+.ai-panel { border: 1px solid #f2c230; background: #fffdf4; border-radius: 10px; padding: 12px; }
+.ai-variants { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.ai-variant { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ai-text { white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; }
