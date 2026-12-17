@@ -25,7 +25,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-export async function draw(canvas: HTMLCanvasElement, bg: HTMLImageElement, logo: HTMLImageElement | null, o: Overlay) {
+async function draw(canvas: HTMLCanvasElement, bg: HTMLImageElement, logo: HTMLImageElement | null, o: Overlay) {
   const W = canvas.width, H = canvas.height;
   const ctx = canvas.getContext("2d")!;
   await Promise.all([document.fonts.load(`900 80px "Noto Sans Tamil"`), document.fonts.load(`700 40px "Noto Sans Tamil"`)]).catch(() => {});
@@ -102,12 +102,14 @@ export async function draw(canvas: HTMLCanvasElement, bg: HTMLImageElement, logo
   }
 }
 
-export function AiImagePanel({ upload, onUse, hint }: {
+type PanelProps = {
   upload: (base64: string, name: string) => Promise<{ hash: string; url: string | null }>;
   onUse: (hash: string, url: string) => void;
   hint?: { project?: string; price?: string; points?: string };
-}) {
-  const [open, setOpen] = useState(false);
+};
+
+function PhotoPanel({ upload, onUse, hint }: PanelProps) {
+  const open = true;
   const [style, setStyle] = useState("farmland");
   const [ratio, setRatio] = useState<"1:1" | "4:5">("1:1");
   const [scene, setScene] = useState("");
@@ -158,15 +160,12 @@ export function AiImagePanel({ upload, onUse, hint }: {
       const b64 = canvas.current.toDataURL("image/jpeg", 0.92).split(",")[1];
       const r = await upload(b64, `ai-ad-${Date.now()}.jpg`);
       onUse(r.hash, r.url ?? canvas.current.toDataURL("image/jpeg", 0.6));
-      setOpen(false);
     } catch (e: any) { setError(e.message ?? "Upload failed"); }
     setBusy("");
   }
 
-  if (!open) return <button type="button" className="btn small ai-btn" onClick={() => setOpen(true)}>✨ Create the image with AI</button>;
   return (
-    <div className="ai-panel span2">
-      <div className="camp-head"><b>✨ AI image</b><button type="button" className="btn small" onClick={() => setOpen(false)}>✕</button></div>
+    <>
       <div className="grid-form">
         <label>Picture
           <select value={style} onChange={(e) => setStyle(e.target.value)}>
@@ -206,6 +205,168 @@ export function AiImagePanel({ upload, onUse, hint }: {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+// ---------- Poster: the whole design (text included) by Gemini's pro image model ----------
+type PosterForm = { headline: string; project: string; place: string; tagline: string; priceLabel: string; price: string;
+  points: string; badge: string; phone: string; look: string; style: string; ref: string; family: boolean; ratio: string };
+const POSTER_STORE = "fb-metrics-ai-poster";
+const POSTER_DEFAULTS: PosterForm = { headline: "", project: "", place: "", tagline: "", priceLabel: "", price: "", points: "",
+  badge: "", phone: "88382 86576", look: "gold", style: "plots", ref: "gold", family: false, ratio: "1:1" };
+
+function fileToB64(file: File) {
+  return new Promise<{ data: string; mime: string }>((res, rej) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement("canvas"); const s = Math.min(1, 900 / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res({ data: c.toDataURL("image/jpeg", 0.85).split(",")[1], mime: "image/jpeg" });
+    };
+    img.onerror = rej; img.src = url;
+  });
+}
+
+function PosterPanel({ upload, onUse, hint }: PanelProps) {
+  const [f, setF] = useState<PosterForm>(() => {
+    try { return { ...POSTER_DEFAULTS, ...JSON.parse(localStorage.getItem(POSTER_STORE) || "{}") }; } catch { return POSTER_DEFAULTS; }
+  });
+  const [refFile, setRefFile] = useState<{ data: string; mime: string } | null>(null);
+  const [img, setImg] = useState<{ image: string; mime: string; model: string; issues: string[] | null } | null>(null);
+  const [change, setChange] = useState("");
+  const [logoOn, setLogoOn] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const set = (p: Partial<PosterForm>) => setF((x) => { const n = { ...x, ...p }; try { localStorage.setItem(POSTER_STORE, JSON.stringify(n)); } catch { /* ignore */ } return n; });
+
+  useEffect(() => {
+    if (!f.project && hint?.project) set({ project: hint.project });
+    if (!f.price && hint?.price) set({ price: hint.price });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // AI poster + the real logo in the corner the AI left empty.
+  useEffect(() => {
+    if (!img || !canvas.current) return;
+    const c = canvas.current;
+    Promise.all([loadImage(`data:${img.mime};base64,${img.image}`), logoOn ? loadImage("/logo.png").catch(() => null) : Promise.resolve(null)]).then(([bg, logo]) => {
+      c.width = 1080; c.height = Math.round(1080 * bg.height / bg.width);
+      const ctx = c.getContext("2d")!;
+      ctx.drawImage(bg, 0, 0, c.width, c.height);
+      if (logo) {
+        const L = Math.round(c.width * 0.19), x = Math.round(c.width * 0.03), y = Math.round(c.width * 0.025);
+        ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 18; ctx.drawImage(logo, x, y, L, L); ctx.restore();
+      }
+    }).catch(() => setError("Could not draw the poster"));
+  }, [img, logoOn]);
+
+  const facts = () => ({
+    headline: f.headline, project: f.project, place: f.place, tagline: f.tagline, price_label: f.priceLabel, price: f.price,
+    points: f.points.split(/[,\n|]/).map((x) => x.trim()).filter(Boolean), badge: f.badge, phone: f.phone, ratio: f.ratio,
+  });
+
+  async function call(body: Record<string, unknown>, label: string) {
+    setBusy(label); setError("");
+    const { data, error } = await supabase.functions.invoke("fb-ai-image", { body });
+    let msg = error?.message ?? "";
+    if (error) { try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ } }
+    setBusy("");
+    if (error || !data?.image) return setError(msg || "No image");
+    setImg({ image: data.image, mime: data.mime ?? "image/png", model: data.model, issues: data.issues ?? null });
+  }
+  const make = () => call({ action: "poster", ...facts(), look: f.look, style: f.style, family: f.family,
+    ref: refFile ? "" : f.ref, ref_image: refFile?.data, ref_mime: refFile?.mime }, "make");
+  const edit = () => img && change.trim() && call({ action: "edit", ...facts(), image: img.image, mime: img.mime, instruction: change.trim() }, "edit");
+
+  async function useIt() {
+    if (!canvas.current) return;
+    setBusy("upload"); setError("");
+    try {
+      const b64 = canvas.current.toDataURL("image/jpeg", 0.92).split(",")[1];
+      const r = await upload(b64, `ai-poster-${Date.now()}.jpg`);
+      onUse(r.hash, r.url ?? canvas.current.toDataURL("image/jpeg", 0.6));
+    } catch (e: any) { setError(e.message ?? "Upload failed"); }
+    setBusy("");
+  }
+
+  return (
+    <>
+      <div className="grid-form">
+        <label className="span2">Headline (Tamil, optional)<input value={f.headline} placeholder="eg. நம்ம கள்ளிக்குடியில் மனைகள்" onChange={(e) => set({ headline: e.target.value })} /></label>
+        <label>Project name *<input value={f.project} placeholder="eg. கிரேஸ் சிட்டி" onChange={(e) => set({ project: e.target.value })} /></label>
+        <label>Location<input value={f.place} placeholder="eg. கள்ளிக்குடி, திருமங்கலம் - காரியாபட்டி ரோடு" onChange={(e) => set({ place: e.target.value })} /></label>
+        <label>Line above the price<input value={f.tagline} placeholder="eg. 30 x 40 plots price starts from" onChange={(e) => set({ tagline: e.target.value })} /></label>
+        <label>Price *<input value={f.price} placeholder="eg. 2.50 lakhs" onChange={(e) => set({ price: e.target.value })} /></label>
+        <label className="span2">Points (up to 4, comma separated)<input value={f.points} placeholder="eg. EMI வசதி உள்ளது, 100+ Plots, 24 to 30 feet road free" onChange={(e) => set({ points: e.target.value })} /></label>
+        <label>Badge (only if true)<input value={f.badge} placeholder="eg. DTCP & RERA Approved" onChange={(e) => set({ badge: e.target.value })} /></label>
+        <label>Phone<input value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
+        <label>Colours
+          <select value={f.look} onChange={(e) => set({ look: e.target.value })}>
+            <option value="gold">Green & gold</option><option value="redgreen">Red, yellow & green</option><option value="blue">Blue & red (daylight)</option>
+          </select>
+        </label>
+        <label>Background
+          <select value={f.style} onChange={(e) => set({ style: e.target.value })}>
+            <option value="plots">Plot layout with roads</option><option value="farmland">Farm land</option><option value="farmhouse">Farmhouse</option><option value="villa">House / villa</option>
+          </select>
+        </label>
+        <label>Design style from
+          <select value={refFile ? "own" : f.ref} onChange={(e) => { if (e.target.value !== "own") { setRefFile(null); set({ ref: e.target.value }); } }}>
+            <option value="gold">Grace City gold poster</option><option value="redgreen">Kallikudi red-green poster</option><option value="">No reference</option>
+            {refFile && <option value="own">My uploaded poster</option>}
+          </select>
+        </label>
+        <label>Size
+          <select value={f.ratio} onChange={(e) => set({ ratio: e.target.value })}>
+            <option value="1:1">Square (feed)</option><option value="4:5">Portrait 4:5 (feed, more space)</option><option value="3:4">Poster 3:4</option>
+          </select>
+        </label>
+        <label className="check"><input type="checkbox" checked={f.family} onChange={(e) => set({ family: e.target.checked })} /> Happy family photo in the centre</label>
+        <label className="btn small upload">Use my own poster as style<input type="file" accept="image/*" hidden onChange={async (e) => {
+          const file = e.target.files?.[0]; if (file) setRefFile(await fileToB64(file)); }} /></label>
+      </div>
+      <div className="modal-btns" style={{ marginTop: 6 }}>
+        <button type="button" className="btn primary" disabled={!!busy || !f.project.trim() || !f.price.trim()} onClick={make}>
+          {busy === "make" ? "Designing… (40–90 s)" : img ? "↻ Make another" : "Make poster"}</button>
+      </div>
+      {error && <div className="error">{error}</div>}
+      {img && (
+        <div className="ai-img-wrap">
+          <canvas ref={canvas} className="ai-canvas" />
+          {img.issues === null ? <div className="warn-box">Spelling check could not run. Read every word and number before using.</div>
+            : img.issues.length ? <div className="warn-box"><b>Check these before using:</b><ul>{img.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>
+            : <div className="ok-box">✓ AI check: texts, price and phone look correct. Still read it once.</div>}
+          <label className="check"><input type="checkbox" checked={logoOn} onChange={(e) => setLogoOn(e.target.checked)} /> Put our logo in the top-left corner</label>
+          <div className="ai-names-row">
+            <input value={change} placeholder="Change something, eg. make the price bigger / fix the spelling of கள்ளிக்குடி / remove the family" onChange={(e) => setChange(e.target.value)} />
+            <button type="button" className="btn small" disabled={!!busy || !change.trim()} onClick={edit}>{busy === "edit" ? "Changing…" : "Apply change"}</button>
+          </div>
+          <div className="modal-btns">
+            <button type="button" className="btn primary" disabled={!!busy} onClick={useIt}>{busy === "upload" ? "Uploading…" : "Use this image"}</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AiImagePanel(props: PanelProps) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"poster" | "photo">("poster");
+  if (!open) return <button type="button" className="btn small ai-btn" onClick={() => setOpen(true)}>✨ Create the image with AI</button>;
+  return (
+    <div className="ai-panel span2">
+      <div className="camp-head">
+        <b>✨ AI image</b>
+        <div className="seg">
+          <button type="button" className={mode === "poster" ? "on" : ""} onClick={() => setMode("poster")}>Full poster</button>
+          <button type="button" className={mode === "photo" ? "on" : ""} onClick={() => setMode("photo")}>Photo + our text</button>
+        </div>
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>✕</button>
+      </div>
+      {mode === "poster" ? <PosterPanel {...props} /> : <PhotoPanel {...props} />}
     </div>
   );
 }

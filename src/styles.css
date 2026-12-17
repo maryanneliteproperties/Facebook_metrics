@@ -384,3 +384,7 @@ th.sortable:hover .sort-ic { color: var(--ink); }
 .ai-name-chips .chip:hover { background: #f2c230; }
 .ai-img-wrap { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .ai-canvas { width: 100%; max-width: 520px; height: auto; border-radius: 8px; border: 1px solid var(--line); align-self: center; }
+.warn-box { background: #fff7e6; border: 1px solid #f2c230; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.warn-box ul { margin: 4px 0 0 18px; padding: 0; }
+.ok-box { background: #eaf7ee; border: 1px solid #9fd5ae; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #1c6b34; }
+.ai-panel .camp-head { gap: 10px; flex-wrap: wrap; }
