@@ -5,7 +5,8 @@
 //   second model reads the poster back and lists any spelling / number mistakes -> {image, mime, model, issues}
 // POST {action: "edit", image, mime, instruction} -> the same poster with one change made
 // POST {action: "models"} -> image-capable Gemini models (also allowed with the cron run key, for checks).
-// Caller: a signed-in dashboard viewer. Secret: GEMINI_API_KEY.
+//   poster / edit take provider: "openai" (gpt-image-2.6, default when OPENAI_API_KEY is set) or "gemini".
+// Caller: a signed-in dashboard viewer. Secrets: GEMINI_API_KEY (also used for the spelling check), OPENAI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const env = (key: string) => Deno.env.get(key) ?? "";
@@ -37,7 +38,7 @@ async function fetchB64(url: string) {
   if (!r.ok) throw new Error(`Could not load ${url}`);
   const buf = new Uint8Array(await r.arrayBuffer());
   let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  return { data: btoa(bin), mime: r.headers.get("content-type")?.split(";")[0] || "image/jpeg" };
+  return { data: btoa(bin), mimeType: r.headers.get("content-type")?.split(";")[0] || "image/jpeg" };
 }
 // Pro models write text best, so they go first for posters.
 const posterOrder = (models: string[]) => [...models.filter((m) => /pro/.test(m)), ...models.filter((m) => !/pro/.test(m))];
@@ -59,6 +60,38 @@ async function genImage(key: string, models: string[], parts: unknown[], ratio: 
     return { image: data.data as string, mime: (data.mimeType ?? data.mime_type ?? "image/png") as string, model };
   }
   throw new Error(`AI could not make the image right now. ${lastError.slice(0, 200)}`);
+}
+
+// OpenAI image models (newest first). With images, the edits endpoint takes them as references / the base.
+const OPENAI_MODELS = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst"];
+const OPENAI_SIZE: Record<string, string> = { "1:1": "1024x1024", "4:5": "1024x1280", "3:4": "1008x1344" };
+async function openaiImage(okey: string, prompt: string, images: { data: string; mime: string }[], ratio: string) {
+  let lastError = "";
+  for (const model of OPENAI_MODELS) {
+    let r: Response;
+    const common = { model, prompt, size: OPENAI_SIZE[ratio] ?? "1024x1024", quality: "high", output_format: "jpeg", output_compression: 92 };
+    if (images.length) {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(common)) form.append(k, String(v));
+      images.forEach((im, i) => form.append("image[]", new Blob([Uint8Array.from(atob(im.data), (c) => c.charCodeAt(0))], { type: im.mime }), `ref-${i}.${im.mime.includes("png") ? "png" : "jpg"}`));
+      r = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${okey}` }, body: form, signal: AbortSignal.timeout(180000) });
+    } else {
+      r = await fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST", headers: { Authorization: `Bearer ${okey}`, "content-type": "application/json" },
+        body: JSON.stringify(common), signal: AbortSignal.timeout(180000),
+      });
+    }
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      lastError = `${model}: ${b?.error?.message ?? r.status}`;
+      if (r.status === 401 || r.status === 429 || /billing|quota|safety|moderation/i.test(lastError)) break;
+      continue;
+    }
+    const data = b?.data?.[0]?.b64_json;
+    if (!data) { lastError = `${model}: no image returned`; continue; }
+    return { image: data as string, mime: "image/jpeg", model };
+  }
+  throw new Error(`OpenAI could not make the image. ${lastError.slice(0, 220)}`);
 }
 
 // A text model reads the poster and compares it with the facts it should show.
@@ -119,7 +152,16 @@ Deno.serve(async (request) => {
 
   try {
     const models = await imageModels(key);
-    if (input?.action === "models") return json(200, { models });
+    const okey = env("OPENAI_API_KEY");
+    if (input?.action === "models") {
+      let openai: unknown = okey ? "key set" : "no key";
+      if (okey) {
+        const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${okey}` }, signal: AbortSignal.timeout(20000) });
+        const b = await r.json().catch(() => ({}));
+        openai = r.ok ? (b?.data ?? []).map((m: any) => m.id).filter((id: string) => /image/.test(id)) : `error ${r.status}: ${b?.error?.message ?? ""}`.slice(0, 160);
+      }
+      return json(200, { models, openai });
+    }
     if (!models.length) return json(502, { error: "No Gemini image model is available for this API key." });
 
     if (input?.action === "poster" || input?.action === "edit") {
@@ -131,6 +173,7 @@ Deno.serve(async (request) => {
         badge: str(input?.badge, 40), phone: str(input?.phone, 40) || "88382 86576",
       };
       const expected = [f.headline, f.project, f.place, f.tagline, f.priceLabel, f.price, ...f.points, f.badge, f.phone].filter(Boolean);
+      const provider = input?.provider === "gemini" || !okey ? "gemini" : "openai";
       let parts: unknown[];
       if (input?.action === "edit") {
         const img = str(input?.image, 12_000_000), instruction = str(input?.instruction, 500);
@@ -161,7 +204,15 @@ RULES:
 - Do not add any other text, approval, discount, distance, percentage, website or second phone number.
 - Tamil text must use correct Tamil script with every letter complete and correctly joined.` });
       }
-      const out = await genImage(key, posterOrder(models), parts, ratio);
+      let out;
+      if (provider === "openai") {
+        const imgs = parts.filter((p: any) => p.inlineData).map((p: any) => p.inlineData as { data: string; mime: string });
+        const text = (parts.find((p: any) => p.text) as any)?.text ?? "";
+        const prompt = input?.action === "edit" ? text : (imgs.length ? "Create a NEW poster (do not edit the attached image). " : "") + text;
+        out = await openaiImage(okey, prompt, imgs.map((i: any) => ({ data: i.data, mime: i.mimeType ?? i.mime ?? "image/jpeg" })), ratio);
+      } else {
+        out = await genImage(key, posterOrder(models), parts, ratio);
+      }
       const issues = await checkPoster(key, out, expected);
       return json(200, { ...out, issues });
     }

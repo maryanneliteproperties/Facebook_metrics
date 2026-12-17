@@ -211,10 +211,10 @@ function PhotoPanel({ upload, onUse, hint }: PanelProps) {
 
 // ---------- Poster: the whole design (text included) by Gemini's pro image model ----------
 type PosterForm = { headline: string; project: string; place: string; tagline: string; priceLabel: string; price: string;
-  points: string; badge: string; phone: string; look: string; style: string; ref: string; family: boolean; ratio: string };
+  points: string; badge: string; phone: string; look: string; style: string; ref: string; family: boolean; ratio: string; provider: string };
 const POSTER_STORE = "fb-metrics-ai-poster";
 const POSTER_DEFAULTS: PosterForm = { headline: "", project: "", place: "", tagline: "", priceLabel: "", price: "", points: "",
-  badge: "", phone: "88382 86576", look: "gold", style: "plots", ref: "gold", family: false, ratio: "1:1" };
+  badge: "", phone: "88382 86576", look: "gold", style: "plots", ref: "gold", family: false, ratio: "1:1", provider: "openai" };
 
 function fileToB64(file: File) {
   return new Promise<{ data: string; mime: string }>((res, rej) => {
@@ -264,7 +264,7 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
 
   const facts = () => ({
     headline: f.headline, project: f.project, place: f.place, tagline: f.tagline, price_label: f.priceLabel, price: f.price,
-    points: f.points.split(/[,\n|]/).map((x) => x.trim()).filter(Boolean), badge: f.badge, phone: f.phone, ratio: f.ratio,
+    points: f.points.split(/[,\n|]/).map((x) => x.trim()).filter(Boolean), badge: f.badge, phone: f.phone, ratio: f.ratio, provider: f.provider,
   });
 
   async function call(body: Record<string, unknown>, label: string) {
@@ -302,6 +302,11 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
         <label className="span2">Points (up to 4, comma separated)<input value={f.points} placeholder="eg. EMI வசதி உள்ளது, 100+ Plots, 24 to 30 feet road free" onChange={(e) => set({ points: e.target.value })} /></label>
         <label>Badge (only if true)<input value={f.badge} placeholder="eg. DTCP & RERA Approved" onChange={(e) => set({ badge: e.target.value })} /></label>
         <label>Phone<input value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
+        <label>AI
+          <select value={f.provider} onChange={(e) => set({ provider: e.target.value })}>
+            <option value="openai">OpenAI (GPT Image 2.6)</option><option value="gemini">Google Gemini (Pro Image)</option>
+          </select>
+        </label>
         <label>Colours
           <select value={f.look} onChange={(e) => set({ look: e.target.value })}>
             <option value="gold">Green & gold</option><option value="redgreen">Red, yellow & green</option><option value="blue">Blue & red (daylight)</option>
@@ -329,12 +334,13 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
       </div>
       <div className="modal-btns" style={{ marginTop: 6 }}>
         <button type="button" className="btn primary" disabled={!!busy || !f.project.trim() || !f.price.trim()} onClick={make}>
-          {busy === "make" ? "Designing… (40–90 s)" : img ? "↻ Make another" : "Make poster"}</button>
+          {busy === "make" ? "Designing… (1–2 min)" : img ? "↻ Make another" : "Make poster"}</button>
       </div>
       {error && <div className="error">{error}</div>}
       {img && (
         <div className="ai-img-wrap">
           <canvas ref={canvas} className="ai-canvas" />
+          <small className="muted">Made with {img.model}</small>
           {img.issues === null ? <div className="warn-box">Spelling check could not run. Read every word and number before using.</div>
             : img.issues.length ? <div className="warn-box"><b>Check these before using:</b><ul>{img.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>
             : <div className="ok-box">✓ AI check: texts, price and phone look correct. Still read it once.</div>}
