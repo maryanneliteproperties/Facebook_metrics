@@ -517,7 +517,7 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
     setBusy(true); setError("");
     try {
       const r = await builder<Built>("create", {
-        campaign: { name: campaign.name, daily_budget: Number(campaign.daily_budget), housing: campaign.housing, special_countries: adset.countries.length ? adset.countries : ["IN"] },
+        campaign: { name: campaign.name, daily_budget: Number(campaign.daily_budget), housing: campaign.housing, special_countries: cleanCountries(adset).length ? cleanCountries(adset) : ["IN"] },
         adset: adsetPayload(adset, `${campaign.name} - ad set`),
         ad: { ...creative, name: creative.name || `${campaign.name} - ad` },
       });
@@ -558,7 +558,7 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
         <div className="review">
           <div><span>Campaign</span><b>{campaign.name || "—"}</b> · {money(Number(campaign.daily_budget))}/day · Leads{campaign.housing ? " · Housing" : ""}</div>
           <div><span>Ad set</span><b>{adset.name || `${campaign.name} - ad set`}</b></div>
-          <div><span>Locations</span>{[...adset.cities.map((g) => g.type === "city" ? `${g.name} +${g.radius ?? 25} km` : g.name), ...adset.countries].join(", ") || "—"}</div>
+          <div><span>Locations</span>{[...adset.cities.map((g) => g.type === "city" ? `${g.name} +${g.radius ?? 25} km` : g.name), ...cleanCountries(adset)].join(", ") || "—"}</div>
           <div><span>Audience</span>Age {adset.age_min}–{adset.age_max} · {adset.gender === "all" ? "All genders" : adset.gender === "male" ? "Men" : "Women"}{adset.interests.length ? ` · ${adset.interests.map((i) => i.name).join(", ")}` : ""}{adset.advantage ? " · Advantage+" : ""}</div>
           <div><span>Schedule</span>{adset.start ? adset.start.replace("T", " ") : "Now"}{adset.end ? ` → ${adset.end.replace("T", " ")}` : " → ongoing"}</div>
           <div><span>Ad</span><b>{creative.name || `${campaign.name} - ad`}</b> · {creative.format} · {CTA_LABELS[creative.cta]}</div>
@@ -585,10 +585,14 @@ function Wizard({ forms, onBuilt }: { forms: Form[]; onBuilt: (b: Built) => void
 type AdsetForm = { name: string; start: string; end: string; age_min: number; age_max: number; gender: string; advantage: boolean; cities: Geo[]; countries: string[]; interests: Interest[] };
 const emptyAdset = (): AdsetForm => ({ name: "", start: istNowLocal(), end: "", age_min: 25, age_max: 60, gender: "all", advantage: false, cities: [], countries: [], interests: [] });
 const adsetOk = (a: AdsetForm) => a.cities.length + a.countries.length > 0 && a.age_min <= a.age_max;
+// Facebook refuses a whole country together with a city / region inside it (code 1487756),
+// so a country is left out when a chosen place is already in it.
+const placeCountries = (a: AdsetForm) => new Set(a.cities.map((g) => (g.country_code ?? "").toUpperCase()).filter(Boolean));
+const cleanCountries = (a: AdsetForm) => { const inside = placeCountries(a); return a.countries.filter((c) => !inside.has(c.toUpperCase())); };
 const adsetPayload = (a: AdsetForm, fallbackName: string) => ({
   name: a.name || fallbackName, start_time: localToIso(a.start), end_time: localToIso(a.end),
   targeting: { cities: a.cities.filter((g) => g.type === "city").map((g) => ({ key: g.key, radius: g.radius ?? 25 })), regions: a.cities.filter((g) => g.type === "region").map((g) => ({ key: g.key })),
-    countries: a.countries, age_min: a.age_min, age_max: a.age_max, gender: a.gender, advantage_audience: a.advantage, interests: a.interests.map((i) => ({ id: i.id, name: i.name })) },
+    countries: cleanCountries(a), age_min: a.age_min, age_max: a.age_max, gender: a.gender, advantage_audience: a.advantage, interests: a.interests.map((i) => ({ id: i.id, name: i.name })) },
 });
 
 function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onChange: (a: AdsetForm) => void; placeholder: string }) {
@@ -609,6 +613,9 @@ function AdsetEditor({ value, onChange, placeholder }: { value: AdsetForm; onCha
               ))}
             </div>
             <small className="muted">NRI buyers-ku UAE / Saudi / Qatar maadhiri countries select pannunga.</small>
+            {value.countries.some((c) => placeCountries(value).has(c.toUpperCase())) && (
+              <small className="warn-text">Whole {value.countries.filter((c) => placeCountries(value).has(c.toUpperCase())).join(", ")} will be left out, because a city you chose is already inside it (Facebook does not allow both). Remove the city if you want the whole country.</small>
+            )}
           </div>
           <label>Age from<input type="number" min={18} max={65} value={value.age_min} onChange={(e) => set({ age_min: Number(e.target.value) })} /></label>
           <label>Age to<input type="number" min={18} max={65} value={value.age_max} onChange={(e) => set({ age_max: Number(e.target.value) })} /></label>
