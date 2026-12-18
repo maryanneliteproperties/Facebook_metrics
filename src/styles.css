@@ -388,3 +388,6 @@ th.sortable:hover .sort-ic { color: var(--ink); }
 .warn-box ul { margin: 4px 0 0 18px; padding: 0; }
 .ok-box { background: #eaf7ee; border: 1px solid #9fd5ae; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #1c6b34; }
 .ai-panel .camp-head { gap: 10px; flex-wrap: wrap; }
+.logo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.logo-size { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.logo-size input { width: 120px; }

@@ -247,20 +247,60 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
     if (!f.price && hint?.price) set({ price: hint.price });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // AI poster + the real logo in the corner the AI left empty.
+  // AI poster + the real logo. The logo can be dragged on the poster and resized; position is
+  // kept as fractions of the width / height so it survives a new poster of another size.
+  const [logoPos, setLogoPos] = useState(() => {
+    try { return { x: 0.03, y: 0.025, size: 0.19, ...JSON.parse(localStorage.getItem("fb-metrics-logo-pos") || "{}") }; } catch { return { x: 0.03, y: 0.025, size: 0.19 }; }
+  });
+  const saveLogo = (p: { x: number; y: number; size: number }) => { setLogoPos(p); try { localStorage.setItem("fb-metrics-logo-pos", JSON.stringify(p)); } catch { /* ignore */ } };
+  const bgImg = useRef<HTMLImageElement | null>(null);
+  const logoImg = useRef<HTMLImageElement | null>(null);
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
+
+  function paint() {
+    const c = canvas.current, bg = bgImg.current;
+    if (!c || !bg) return;
+    c.width = 1080; c.height = Math.round(1080 * bg.height / bg.width);
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(bg, 0, 0, c.width, c.height);
+    if (logoOn && logoImg.current) {
+      const L = Math.round(c.width * logoPos.size), x = Math.round(c.width * logoPos.x), y = Math.round(c.height * logoPos.y);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 18; ctx.drawImage(logoImg.current, x, y, L, L); ctx.restore();
+    }
+  }
   useEffect(() => {
-    if (!img || !canvas.current) return;
-    const c = canvas.current;
-    Promise.all([loadImage(`data:${img.mime};base64,${img.image}`), logoOn ? loadImage("/logo.png").catch(() => null) : Promise.resolve(null)]).then(([bg, logo]) => {
-      c.width = 1080; c.height = Math.round(1080 * bg.height / bg.width);
-      const ctx = c.getContext("2d")!;
-      ctx.drawImage(bg, 0, 0, c.width, c.height);
-      if (logo) {
-        const L = Math.round(c.width * 0.19), x = Math.round(c.width * 0.03), y = Math.round(c.width * 0.025);
-        ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 18; ctx.drawImage(logo, x, y, L, L); ctx.restore();
-      }
+    if (!img) return;
+    Promise.all([loadImage(`data:${img.mime};base64,${img.image}`), loadImage("/logo.png").catch(() => null)]).then(([bg, logo]) => {
+      bgImg.current = bg; logoImg.current = logo; paint();
     }).catch(() => setError("Could not draw the poster"));
-  }, [img, logoOn]);
+  }, [img]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { paint(); }, [logoOn, logoPos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pointer position as a fraction of the canvas.
+  const at = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, ratio: r.width / r.height };
+  };
+  function onDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!logoOn) return;
+    const { fx, fy, ratio } = at(e);
+    const h = logoPos.size * ratio; // logo height as a fraction of the canvas height
+    if (fx >= logoPos.x && fx <= logoPos.x + logoPos.size && fy >= logoPos.y && fy <= logoPos.y + h) {
+      drag.current = { dx: fx - logoPos.x, dy: fy - logoPos.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+  }
+  function onMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const { fx, fy, ratio } = at(e);
+    const h = logoPos.size * ratio;
+    const inside = logoOn && fx >= logoPos.x && fx <= logoPos.x + logoPos.size && fy >= logoPos.y && fy <= logoPos.y + h;
+    e.currentTarget.style.cursor = drag.current ? "grabbing" : inside ? "grab" : "default";
+    if (!drag.current) return;
+    const x = Math.min(Math.max(fx - drag.current.dx, 0), 1 - logoPos.size);
+    const y = Math.min(Math.max(fy - drag.current.dy, 0), 1 - h);
+    setLogoPos({ ...logoPos, x, y });
+  }
+  function onUp() { if (drag.current) { drag.current = null; saveLogo(logoPos); } }
 
   const facts = () => ({
     headline: f.headline, project: f.project, place: f.place, tagline: f.tagline, price_label: f.priceLabel, price: f.price,
@@ -339,13 +379,21 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
       {error && <div className="error">{error}</div>}
       {img && (
         <div className="ai-img-wrap">
-          <canvas ref={canvas} className="ai-canvas" />
+          <canvas ref={canvas} className="ai-canvas" style={{ touchAction: "none" }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
           <small className="muted">Made with {img.model}</small>
           {img.note && <div className="warn-box">{img.note}</div>}
           {img.issues === null ? <div className="warn-box">Spelling check could not run. Read every word and number before using.</div>
             : img.issues.length ? <div className="warn-box"><b>Check these before using:</b><ul>{img.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>
             : <div className="ok-box">✓ AI check: texts, price and phone look correct. Still read it once.</div>}
-          <label className="check"><input type="checkbox" checked={logoOn} onChange={(e) => setLogoOn(e.target.checked)} /> Put our logo in the top-left corner</label>
+          <div className="logo-row">
+            <label className="check"><input type="checkbox" checked={logoOn} onChange={(e) => setLogoOn(e.target.checked)} /> Our logo</label>
+            {logoOn && <>
+              <span className="muted small">Drag the logo on the poster to move it</span>
+              <label className="logo-size">Size<input type="range" min={0.08} max={0.32} step={0.01} value={logoPos.size}
+                onChange={(e) => saveLogo({ ...logoPos, size: Number(e.target.value), x: Math.min(logoPos.x, 1 - Number(e.target.value)) })} /></label>
+              <button type="button" className="btn small" onClick={() => saveLogo({ x: 0.03, y: 0.025, size: 0.19 })}>Reset</button>
+            </>}
+          </div>
           <div className="ai-names-row">
             <input value={change} placeholder="Change something, eg. make the price bigger / fix the spelling of கள்ளிக்குடி / remove the family" onChange={(e) => setChange(e.target.value)} />
             <button type="button" className="btn small" disabled={!!busy || !change.trim()} onClick={edit}>{busy === "edit" ? "Changing…" : "Apply change"}</button>

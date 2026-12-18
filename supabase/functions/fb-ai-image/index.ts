@@ -179,7 +179,7 @@ Deno.serve(async (request) => {
         const img = str(input?.image, 12_000_000), instruction = str(input?.instruction, 500);
         if (!img || !instruction) return json(400, { error: "Image and change are needed" });
         parts = [{ inlineData: { mimeType: str(input?.mime, 40) || "image/png", data: img } },
-          { text: `Edit this advertisement poster: ${instruction}\nKeep everything else exactly the same: layout, all other texts and their spelling, colours, the empty top-left corner for the logo.` }];
+          { text: `Edit this advertisement poster: ${instruction}\nKeep everything else exactly the same: layout, all other texts and their spelling, colours, and keep the top-left square (25% of the width) empty for the logo. Never draw a logo.` }];
       } else {
         if (!f.project || !f.price) return json(400, { error: "Project name and price are needed" });
         const look = LOOKS[String(input?.look)] ? String(input.look) : "gold";
@@ -200,7 +200,7 @@ ${f.place ? `Location: ${f.place}\n` : ""}${f.tagline ? `Small line above the pr
 ${f.points.length ? `Feature strip with simple icons: ${f.points.join(" | ")}\n` : ""}${f.badge ? `Round badge / seal: ${f.badge}\n` : ""}Phone number in a bold pill at the bottom with a phone icon: ${f.phone}
 
 RULES:
-- Leave the top-left corner EMPTY and plain (a circle about 22% of the poster width, with a small margin) — the company logo will be placed there afterwards. Do not draw any logo yourself.
+- RESERVED LOGO AREA: the top-left square (left 25% of the poster width, top 25% of the poster width) must contain ONLY plain background — no text, no badge, no seal, no icon, no frame. The company logo is placed there afterwards. Start the headline to the right of or below that square, and put any badge / seal somewhere else. Do not draw any logo yourself.
 - Do not add any other text, approval, discount, distance, percentage, website or second phone number.
 - Tamil text must use correct Tamil script with every letter complete and correctly joined.` });
       }
