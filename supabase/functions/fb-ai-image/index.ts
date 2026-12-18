@@ -205,16 +205,24 @@ RULES:
 - Tamil text must use correct Tamil script with every letter complete and correctly joined.` });
       }
       let out;
+      let note = "";
       if (provider === "openai") {
         const imgs = parts.filter((p: any) => p.inlineData).map((p: any) => p.inlineData as { data: string; mime: string });
         const text = (parts.find((p: any) => p.text) as any)?.text ?? "";
         const prompt = input?.action === "edit" ? text : (imgs.length ? "Create a NEW poster (do not edit the attached image). " : "") + text;
-        out = await openaiImage(okey, prompt, imgs.map((i: any) => ({ data: i.data, mime: i.mimeType ?? i.mime ?? "image/jpeg" })), ratio);
+        try {
+          out = await openaiImage(okey, prompt, imgs.map((i: any) => ({ data: i.data, mime: i.mimeType ?? i.mime ?? "image/jpeg" })), ratio);
+        } catch (e) {
+          // OpenAI down or out of credits: make it with Gemini instead and say why.
+          const why = e instanceof Error ? e.message : "OpenAI failed";
+          note = /credit|billing|quota/i.test(why) ? "OpenAI has no credits left, so Gemini made this poster. Add credits at platform.openai.com → Billing to use OpenAI." : `OpenAI failed (${why.slice(0, 120)}), so Gemini made this poster.`;
+          out = await genImage(key, posterOrder(models), parts, ratio);
+        }
       } else {
         out = await genImage(key, posterOrder(models), parts, ratio);
       }
       const issues = await checkPoster(key, out, expected);
-      return json(200, { ...out, issues });
+      return json(200, { ...out, issues, note });
     }
 
     const style = STYLES[String(input?.style)] ? String(input.style) : "farmland";

@@ -234,7 +234,7 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
     try { return { ...POSTER_DEFAULTS, ...JSON.parse(localStorage.getItem(POSTER_STORE) || "{}") }; } catch { return POSTER_DEFAULTS; }
   });
   const [refFile, setRefFile] = useState<{ data: string; mime: string } | null>(null);
-  const [img, setImg] = useState<{ image: string; mime: string; model: string; issues: string[] | null } | null>(null);
+  const [img, setImg] = useState<{ image: string; mime: string; model: string; issues: string[] | null; note?: string } | null>(null);
   const [change, setChange] = useState("");
   const [logoOn, setLogoOn] = useState(true);
   const [busy, setBusy] = useState("");
@@ -274,7 +274,7 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
     if (error) { try { msg = (await (error as any).context?.json())?.error ?? msg; } catch { /* keep */ } }
     setBusy("");
     if (error || !data?.image) return setError(msg || "No image");
-    setImg({ image: data.image, mime: data.mime ?? "image/png", model: data.model, issues: data.issues ?? null });
+    setImg({ image: data.image, mime: data.mime ?? "image/png", model: data.model, issues: data.issues ?? null, note: data.note || "" });
   }
   const make = () => call({ action: "poster", ...facts(), look: f.look, style: f.style, family: f.family,
     ref: refFile ? "" : f.ref, ref_image: refFile?.data, ref_mime: refFile?.mime }, "make");
@@ -341,6 +341,7 @@ function PosterPanel({ upload, onUse, hint }: PanelProps) {
         <div className="ai-img-wrap">
           <canvas ref={canvas} className="ai-canvas" />
           <small className="muted">Made with {img.model}</small>
+          {img.note && <div className="warn-box">{img.note}</div>}
           {img.issues === null ? <div className="warn-box">Spelling check could not run. Read every word and number before using.</div>
             : img.issues.length ? <div className="warn-box"><b>Check these before using:</b><ul>{img.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>
             : <div className="ok-box">✓ AI check: texts, price and phone look correct. Still read it once.</div>}
